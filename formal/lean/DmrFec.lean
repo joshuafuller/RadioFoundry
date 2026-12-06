@@ -2,3 +2,4 @@
 -- Copyright (c) 2026 The RadioFoundry Authors
 import DmrFec.Spec
 import DmrFec.Props
+import DmrFec.Embedded

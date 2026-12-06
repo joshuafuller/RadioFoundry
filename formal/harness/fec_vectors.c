@@ -56,7 +56,26 @@ int main(void)
 			uint8_t d[64];
 			int n = hexbytes(in, d);
 			printf("%x\n", dmr_crc_ccitt(d, (uint8_t)n));
-		} else
+		} else if (!strcmp(code, "cs5")) {
+			uint8_t d[16];
+			hexbytes(in, d);
+			printf("%x\n", dmr_emb_lc_checksum(d));
+		} else if (!strcmp(code, "emblc")) {
+			uint8_t d[16], bits[16];
+			hexbytes(in, d);
+			dmr_emb_lc_encode_bits(d, bits);
+			int i = 0;
+			while (i < 15 && bits[i] == 0) i++;	// %x style: no leading zeros
+			printf("%x", bits[i]);
+			for (i++; i < 16; i++) printf("%02x", bits[i]);
+			printf("\n");
+		} else if (!strcmp(code, "shortlc")) {
+			uint32_t rows[4];
+			dmrShortLcEncode((uint32_t)m, rows);
+			printf("%x-%x-%x-%x\n", rows[0], rows[1], rows[2], rows[3]);
+		} else if (!strcmp(code, "cachil"))
+			printf("%x\n", dmrCachInterleave((uint8_t)(m >> 17), (uint32_t)(m & 0x1FFFF)));
+		else
 			printf("unsupported\n");
 	}
 	return 0;

@@ -43,6 +43,24 @@ def main : IO Unit := do
     seed := s
     let m := (m.getD 0 0 % 16) :: m.drop 1
     IO.println s!"crc8slc {hexBytes m} {hex (crc8 ((bitsOfBytes m).drop 4))}"
+  -- Embedded LC (B.2.1) and checksum, Short LC (B.2.3), CACH interleaver (B.4.1)
+  for _ in [0:300] do
+    let (m, s) := randBytes seed 9
+    seed := s
+    IO.println s!"cs5 {hexBytes m} {hex (cs5 m)}"
+    IO.println s!"emblc {hexBytes m} {hex (bitsToNat (embEncode m))}"
+  for _ in [0:300] do
+    let (m, s) := randBytes seed 4
+    seed := s
+    let slc := bitsToNat (natBits 32 (m.foldl (fun a b => a * 256 + b) 0) |>.drop 4)
+    let rows := shortLcEncode slc
+    IO.println s!"shortlc {hex slc} {String.intercalate "-" (rows.map fun r => hex (bitsToNat r))}"
+  for tact in List.range 128 do
+    for _ in [0:4] do
+      let (m, s) := randBytes seed 3
+      seed := s
+      let p := (m.foldl (fun a b => a * 256 + b) 0) % 2 ^ 17
+      IO.println s!"cachil {hex (tact * 2 ^ 17 + p)} {hex (bitsToNat (cachInterleave (natBits 7 tact) (natBits 17 p)))}"
   for len in [10, 12] do
     for _ in [0:500] do
       let (m, s) := randBytes seed len

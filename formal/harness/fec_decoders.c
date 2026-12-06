@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Decoder contracts implied by the minimum distances proved in formal/lean/DmrFec/Props.lean:
+// a code of distance d corrects every error of weight <= t = (d-1)/2, and when d is even it can detect every error of
+// weight t+1 (such a word is at distance >= t+1 from every code word, so a decoder that reports a correction for it has
+// picked a code word it cannot justify). Encoders are the C ones, already shown equal to the model by run_fec.sh.
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include "dmr/fec/dmrFec.h"
+#include "dmr/fec/dmrCach.h"
+#include "dmr/call/dmr_lc.h"
+
+static long fails, checks;
+#define FAIL(...) do { if (fails++ < 20) printf(__VA_ARGS__); } while (0)
+
+// Every error pattern of exactly w bits in an n-bit word, as a callback
+static void patterns(int n, int w, int from, uint32_t e, void (*f)(uint32_t, void *), void *ctx)
+{
+	if (w == 0) { f(e, ctx); return; }
+	for (int i = from; i <= n - w; i++)
+		patterns(n, w - 1, i + 1, e | (1u << i), f, ctx);
+}
+
+struct golay_ctx { uint8_t m; uint32_t cw; int w; };
+static void golay_one(uint32_t e, void *p)
+{
+	struct golay_ctx *c = p;
+	uint8_t d = 0xA5;
+	int r = dmrFecGolay2087Decode(c->cw ^ e, &d);
+	checks++;
+	if (c->w <= 3 && (r != c->w || d != c->m))
+		FAIL("golay2087 m=%02x e=%05x: returned %d data %02x (want %d, %02x)\n", c->m, e, r, d, c->w, c->m);
+	if (c->w == 4 && r >= 0)
+		FAIL("golay2087 m=%02x e=%05x (4 errors): returned %d data %02x, want -1\n", c->m, e, r, d);
+}
+
+struct qr_ctx { uint8_t m; uint16_t cw; int w; };
+static void qr_one(uint32_t e, void *p)
+{
+	struct qr_ctx *c = p;
+	uint8_t d = 0xA5;
+	int r = dmrFecQr1676Decode((uint16_t)(c->cw ^ e), &d);
+	checks++;
+	if (c->w <= 2 && (r != c->w || d != c->m))
+		FAIL("qr1676 m=%02x e=%04x: returned %d data %02x (want %d, %02x)\n", c->m, e, r, d, c->w, c->m);
+	if (c->w == 3 && r >= 0)
+		FAIL("qr1676 m=%02x e=%04x (3 errors): returned %d data %02x, want -1\n", c->m, e, r, d);
+}
+
+struct ham_ctx { uint32_t cw; int n; int which; };
+static void ham_one(uint32_t e, void *p)
+{
+	struct ham_ctx *c = p;
+	uint32_t x = c->cw ^ e;
+	bool ok;
+	checks++;
+	if (c->which == 0) { uint16_t v = (uint16_t)x; ok = dmrFecHamming15113Correct(&v); x = v; }
+	else if (c->which == 1) { uint16_t v = (uint16_t)x; ok = dmrFecHamming1393Correct(&v); x = v; }
+	else { uint32_t v = x; ok = dmrCachHamming1712Correct(&v); x = v; }
+	if (!ok || x != c->cw)
+		FAIL("hamming%d cw=%05x e=%05x: ok=%d result %05x\n", c->n, c->cw, e, ok, x);
+}
+
+static uint32_t lcg = 1;
+static uint8_t rnd8(void) { lcg = lcg * 1103515245u + 12345u; return (uint8_t)(lcg >> 16); }
+
+int main(void)
+{
+	for (int m = 0; m < 256; m++)
+		for (int w = 0; w <= 4; w++) {
+			struct golay_ctx c = { (uint8_t)m, dmrFecGolay2087Encode((uint8_t)m), w };
+			patterns(20, w, 0, 0, golay_one, &c);
+		}
+	printf("golay2087: %ld checks, %ld failures so far\n", checks, fails);
+	for (int m = 0; m < 128; m++)
+		for (int w = 0; w <= 3; w++) {
+			struct qr_ctx c = { (uint8_t)m, dmrFecQr1676Encode((uint8_t)m), w };
+			patterns(16, w, 0, 0, qr_one, &c);
+		}
+	printf("qr1676: %ld checks, %ld failures so far\n", checks, fails);
+	for (int m = 0; m < 2048; m++) {
+		struct ham_ctx c = { dmrFecHamming15113Encode((uint16_t)m), 15, 0 };
+		patterns(15, 1, 0, 0, ham_one, &c);
+		patterns(15, 0, 0, 0, ham_one, &c);
+	}
+	for (int m = 0; m < 512; m++) {
+		struct ham_ctx c = { dmrFecHamming1393Encode((uint16_t)m), 13, 1 };
+		patterns(13, 1, 0, 0, ham_one, &c);
+		patterns(13, 0, 0, 0, ham_one, &c);
+	}
+	for (int m = 0; m < 4096; m++) {
+		struct ham_ctx c = { dmrCachHamming1712Encode((uint32_t)m), 17, 2 };
+		patterns(17, 1, 0, 0, ham_one, &c);
+		patterns(17, 0, 0, 0, ham_one, &c);
+	}
+	printf("hamming: %ld checks, %ld failures so far\n", checks, fails);
+	// RS(12,9) with the voice header mask: one bad octet corrected, two bad octets detected
+	for (int t = 0; t < 300; t++) {
+		uint8_t lc[DMR_LC_BYTES], full[DMR_LC_FULL_BYTES], rx[DMR_LC_FULL_BYTES], out[DMR_LC_BYTES];
+		for (int i = 0; i < DMR_LC_BYTES; i++) lc[i] = rnd8();
+		dmr_lc_encode_full(lc, DMR_RS_MASK_VOICE_HEADER, full);
+		for (int a = 0; a < DMR_LC_FULL_BYTES; a++)
+			for (int v = 1; v < 256; v++) {
+				memcpy(rx, full, sizeof rx);
+				rx[a] ^= (uint8_t)v;
+				int r = dmr_lc_decode_full(rx, DMR_RS_MASK_VOICE_HEADER, out);
+				checks++;
+				if (r != 1 || memcmp(out, lc, DMR_LC_BYTES))
+					FAIL("rs129 one bad octet %d ^%02x: returned %d\n", a, v, r);
+			}
+		for (int a = 0; a < DMR_LC_FULL_BYTES; a++)
+			for (int b = a + 1; b < DMR_LC_FULL_BYTES; b++) {
+				memcpy(rx, full, sizeof rx);
+				rx[a] ^= (uint8_t)(1 + rnd8() % 255);
+				rx[b] ^= (uint8_t)(1 + rnd8() % 255);
+				int r = dmr_lc_decode_full(rx, DMR_RS_MASK_VOICE_HEADER, out);
+				checks++;
+				if (r >= 0)
+					FAIL("rs129 two bad octets %d,%d: returned %d (want -1)\n", a, b, r);
+			}
+	}
+	printf("rs129: %ld checks, %ld failures so far\n", checks, fails);
+	printf("%s: %ld checks, %ld failures\n", fails ? "FAIL" : "ok", checks, fails);
+	return fails ? 1 : 0;
+}
