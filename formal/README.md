@@ -111,3 +111,35 @@ LC. It only accepts two errors in the parity row, which the code refuses today.
 
 Slice 1 also killed 10 mutants (H15113, H1393, Golay and QR generators, RS, CRC-CCITT and its inversion, CRC-8,
 TACT, H1712).
+
+## Issue #898: alias text in the call's LC addressing (`tla/TxEmbLc.tla`)
+
+#898 reports a call from a DM-32UV received with group address `56 45 37` and source `4B 41 00`. Those are
+octets 3-8 of the radio's talker alias header LC, `VE7KA\0`. The model covers the transmit handoff on the HR_C7000
+path, written from the C:
+
+- `dmr_call.c` sets the embedded LC for each superframe (voice, alias, voice, ...).
+- The driver copies it into `emb_lc` under `lock()`.
+- The slot interrupt reads `emb_lc` when it arms burst A.
+- `lock()` masks modem interrupts 29-32, the slot interrupts among them (`platform/hrc7000/irq.c`).
+
+The LC is modeled as three parts, so a copy can be cut between octets.
+
+| Config | Result |
+|---|---|
+| `TxEmbLc.cfg` (as written, locked) | holds: every burst A carries one whole LC, every header the voice LC |
+| `TxEmbLcNoLock.cfg` (known answer, no lock) | violated: burst A armed mid-copy carries a torn LC |
+
+A torn copy has exactly #898's signature. `memcpy` writes octet 0 first, so a tear while switching from an alias
+LC back to the voice LC gives voice octets 0-2 (FLCO 0, a group call) and alias octets 3-8 as the addresses.
+
+The lock was already there in the firmware #898 reports (fd9176b1), and the software handoff can't tear. So the
+fault is outside this model. The best remaining suspect is the same tear one level down, at the chip:
+
+- `arm` writes the 10 LC bytes into the chip's TX RAM one at a time (`write_tx_ram`).
+- The chip encodes the embedded LC from that RAM.
+- If the chip reads it while the bytes are being written, the result has the same layout. Neither the datasheet nor
+  this model says when the chip reads TX RAM.
+
+A bench test can settle it. Send long overs with an alias set, capture with the SDR, and look for LCs that are
+neither the voice LC nor an alias LC at the alias-to-voice switches.
