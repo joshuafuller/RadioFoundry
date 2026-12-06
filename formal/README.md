@@ -431,3 +431,35 @@ cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-CallTxControl -config CallTxControl.cfg CallTx
 ```
+
+## Tier III random access
+
+`T3Access.tla` models one MS on one TSCC slot per 60 ms frame: `t3_ms.c` `start_access`, `permitted`, `ra_slot`,
+`on_ack`, `finish`, `t3_ms_deregister` and the TRand_TC check in `t3_ms_slot`. Invariants quote TS 102 361-4
+6.2.1.1.6 (backoff when inhibited), 6.2.1.1.7 (NRand_NR/NE, finish the Nwait+1 window after TRand_TC), 6.3.3.1 h
+(hunt after a registration times out), 6.4.6 (de-registration: discard SYS_AREA on sending, only Reg_Accepted
+answers it).
+
+| Config | TLC result |
+|---|---|
+| `T3AccessBlocked.cfg` | `BlockedBackoff` fails. Barred by Mask, the MS keeps its slot and sends on the first permitted one. |
+| `T3AccessDeadline.cfg` | `FinishWindow` fails. TRand_TC abandons the access inside the last try's answer window. |
+| `T3AccessDereg.cfg` | `DeregClearsArea` fails. The registration area survives the de-registration request. |
+| `T3AccessHunt.cfg` | `HuntOnNoAnswer` fails. After NRand_NR unanswered registrations the MS stays camped. |
+| `T3AccessReply.cfg` | `RightResponse` fails. A late ACK to a cancelled status completes the de-registration. |
+| `T3AccessRetry.cfg` | `RetryBackoff` fails. The retry lands one frame later than 1..Backoff after the window. |
+| `T3AccessBlockedFixed.cfg` | Pass, 525 distinct states. Draw a backoff when inhibited. |
+| `T3AccessDeadlineFixed.cfg` | Pass, 179 distinct states. Let the last window run out. |
+| `T3AccessDeregFixed.cfg` | Pass, 16 distinct states. Clear the area when the request goes. |
+| `T3AccessHuntFixed.cfg` | Pass, 530 distinct states. Hunt after an unanswered registration. |
+| `T3AccessReplyFixed.cfg` | Pass, 16 distinct states. Credit only Reg_Accepted from REGI to a de-registration. |
+| `T3AccessRetryFixed.cfg` | Pass, 25 distinct states. |
+| `T3AccessControl.cfg` | Pass, 21 distinct states. Registration with authentication, C_MOVE, WACK then accept. |
+| `T3AccessBreak.cfg` | Known answer. Send regardless of permission; `Eligible` fails. |
+
+Temporary `t3AccessTest` probes ran the unmodified C. Mask-barred then unbarred, 30 of 30 seeds sent in the
+first slot after the unbarring Aloha. A call request sent 9,900 ms into the access was abandoned as `timeout` at
+10,020 ms, two frames into its seven-frame window, and an ACK in that window was ignored. After the
+de-registration request went, `reg` stayed `ok` with its area, and stayed so after no answer. Six unanswered
+registrations left the MS `camped`. A status pending when de-registration started, then its `MS_Accepted` ACK,
+ended the de-registration as `done` with `deregistered` set. The retry timing was not probed: at most one frame.
