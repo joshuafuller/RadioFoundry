@@ -67,6 +67,16 @@ def main : IO Unit := do
     seed := s
     let r := if t < 300 then 0 else t % 16
     IO.println s!"bptc {hex r}{hexBytes m} {hexBytes ((List.range 33).map fun i => bitsToNat (((bptcBurst (natBits 4 r) (bitsOfBytes m)).drop (8 * i)).take 8))}"
+  -- SYNC, Data Type and LCSS constants; EMB and slot type fields, every value
+  for (n, v) in syncPatterns do IO.println s!"sync {n} {hex v}"
+  for (n, v) in dataTypes.filter (·.1 != "usbd") do IO.println s!"dtype {n} {hex v}"
+  for (n, v) in lcssValues do IO.println s!"lcss {n} {hex v}"
+  for cc in List.range 16 do
+    for p in [false, true] do
+      for l in List.range 4 do
+        IO.println s!"emb {hex (cc * 8 + (if p then 4 else 0) + l)} {hex (embPdu cc p l)}"
+    for dt in List.range 16 do
+      IO.println s!"slottype {hex (cc * 16 + dt)} {hexBytes ((List.range 33).map fun i => bitsToNat (((slotTypeBurst cc dt).drop (8 * i)).take 8))}"
   for len in [10, 12] do
     for _ in [0:500] do
       let (m, s) := randBytes seed len

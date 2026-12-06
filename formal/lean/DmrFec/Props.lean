@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 The RadioFoundry Authors
 import DmrFec.Spec
+import DmrFec.Fields
 /-!
 Properties of the Annex B tables, checked by evaluation (native_decide: trusts the compiler).
 -/
@@ -32,5 +33,10 @@ theorem rs_table_matches_poly :
     (List.range 9).all (fun i => (List.range 256).all fun v =>
       let m := (List.range 9).map fun j => if j == i then v else 0
       rsParity m == rsParityPoly m) = true := by native_decide
+
+/-- 9.1.1 note: each voice SYNC is the symbol-wise complement of its data SYNC. -/
+theorem sync_voice_data_complement :
+    (List.range 4).all (fun i => dibitComplement ((syncPatterns.getD (2 * i) ("", 0)).2) ==
+      (syncPatterns.getD (2 * i + 1) ("", 0)).2) = true := by native_decide
 
 end DmrFec

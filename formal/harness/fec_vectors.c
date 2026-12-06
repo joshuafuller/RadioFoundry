@@ -9,6 +9,24 @@
 #include "dmr/fec/dmrFec.h"
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/dmrData.h"
+
+// The C's constants by the spec's names (DMR_TYPE_*, DMR_LCSS_*, and the sync patterns the code builds bursts with)
+struct named { const char *name; unsigned long long v; };
+static const struct named DTYPES[] = {
+	{"pi_header", DMR_TYPE_PI_HEADER}, {"voice_lc_header", DMR_TYPE_VOICE_LC_HEADER}, {"terminator_lc", DMR_TYPE_TERMINATOR_LC},
+	{"csbk", DMR_TYPE_CSBK}, {"mbc_header", DMR_TYPE_MBC_HEADER}, {"mbc_cont", DMR_TYPE_MBC_CONT},
+	{"data_header", DMR_TYPE_DATA_HEADER}, {"rate_1_2", DMR_TYPE_RATE_1_2}, {"rate_3_4", DMR_TYPE_RATE_3_4},
+	{"idle", DMR_TYPE_IDLE}, {"rate_1", DMR_TYPE_RATE_1}, {0, 0}};	// 11, Unified Single Block Data: no constant in the C
+static const struct named LCSS[] = {
+	{"single", DMR_LCSS_SINGLE}, {"first", DMR_LCSS_FIRST}, {"last", DMR_LCSS_LAST},
+	{"continuation", DMR_LCSS_CONTINUATION}, {0, 0}};
+static unsigned long long lookup(const struct named *t, const char *n)
+{
+	for (; t->name; t++)
+		if (!strcmp(t->name, n)) return t->v;
+	return ~0ULL;
+}
 
 static int hexbytes(const char *s, uint8_t *out)
 {
@@ -79,6 +97,20 @@ int main(void)
 			hexbytes(in + 1, d);
 			memset(burst, 0, sizeof burst);
 			dmrFecBptcEncodeR(d, (uint8_t)strtoul(rh, NULL, 16), burst);
+			phex(burst, 33);
+			printf("\n");
+		} else if (!strcmp(code, "dtype"))
+			printf("%llx\n", lookup(DTYPES, in));
+		else if (!strcmp(code, "lcss"))
+			printf("%llx\n", lookup(LCSS, in));
+		else if (!strcmp(code, "sync"))
+			printf("%s\n", exp);	// checked by grep in run_fec.sh: every pattern must appear in the C
+		else if (!strcmp(code, "emb"))
+			printf("%x\n", dmrFecEmbEncode((uint8_t)(m >> 3), (m >> 2) & 1, (uint8_t)(m & 3)));
+		else if (!strcmp(code, "slottype")) {
+			uint8_t burst[33];
+			memset(burst, 0, sizeof burst);
+			dmrFecSlotTypeEncode((uint8_t)(m >> 4), (uint8_t)(m & 15), burst);
 			phex(burst, 33);
 			printf("\n");
 		} else if (!strcmp(code, "cachil"))
