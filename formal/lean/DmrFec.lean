@@ -5,3 +5,4 @@ import DmrFec.Props
 import DmrFec.Embedded
 import DmrFec.Bptc
 import DmrFec.Fields
+import DmrFec.Crc

@@ -115,6 +115,22 @@ int main(void)
 			printf("\n");
 		} else if (!strcmp(code, "cachil"))
 			printf("%x\n", dmrCachInterleave((uint8_t)(m >> 17), (uint32_t)(m & 0x1FFFF)));
+		else if (!strcmp(code, "crc32")) {
+			uint8_t d[64];
+			int n = hexbytes(in, d);
+			printf("%lx\n", (unsigned long)dmrDataCRC32(d, n));
+		} else if (!strcmp(code, "crc9") || !strcmp(code, "crc9_masked")) {
+			uint8_t d[64];
+			int n = hexbytes(in, d) - 1;
+			uint16_t crc = dmrDataCRC9(d + 1, n, d[0]);
+			if (!strcmp(code, "crc9_masked"))
+				crc ^= (n == 10) ? DMR_CRC9_MASK_RATE_12 :
+					(n == 16) ? DMR_CRC9_MASK_RATE_34 : DMR_CRC9_MASK_RATE_1;
+			printf("%x\n", crc);
+		} else if (!strcmp(code, "rc_info"))
+			printf("%x\n", dmrFecRcInfo((uint8_t)m));
+		else if (!strcmp(code, "rc_info_decode"))
+			printf("%d\n", dmrFecRcInfoDecode((uint16_t)m));
 		else
 			printf("unsupported\n");
 	}
