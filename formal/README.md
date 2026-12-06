@@ -45,24 +45,69 @@ cc -std=c11 -O2 -Icore -Ihal -Iinclude -I. -o build/formal/fec_decoders formal/h
 
 ## Embedded LC reassembly (`tla/EmbRx.tla`)
 
-TLA+ model of the rule `dmr_emb_rx_push` uses: it follows LCSS (first, continuation, continuation, last) and a count,
-with any burst lost. Invariant: an LC is assembled only from bursts B-E of one superframe. TLC breaks it in 9 states:
-burst B of one superframe, then six bursts lost, then C, D and E of the next. The LCSS sequence still reads
-first-continuation-continuation-last, so the fragments are joined.
+The burst layout comes from the spec. Bursts B-E carry the four fragments, with LCSS first, continuation,
+continuation, last. A and F carry no fragment. The receiver is written from the C: `dmr_emb_rx_push` and its one
+caller, the hotspot's network path in `core/hotspot/hotspotSplit.c`. It follows LCSS and a count, and A and F
+pass it by. That makes this a robustness check of the implementation, not a spec conformance check. The spec defines
+what goes out on air, not how a receiver joins the fragments.
+
+The invariant: an LC is joined only from the four fragments of one superframe.
+
+| Config | Receiver | Result |
+|---|---|---|
+| `EmbRx.cfg` | as written | violated: B of one superframe, then C, D, E of a later one |
+| `EmbRxFixed.cfg` | reset after any lost burst | holds (300 states) |
 
 ```
-cd formal/tla && java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock EmbRx
+cd formal/tla && java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -config EmbRx.cfg EmbRx
 ```
 
-`harness/emb_mix.c` runs that trace on the C with two LCs per trial:
+A and F never reach the reassembler, so with today's code four lost frames are enough: C, D and E of one
+superframe and B of the next. A reset when burst A arrives would still leave a six-frame loss (C through B)
+uncaught. The voice index the host sends can't see that loss either, because the indexes still run in order.
+A fix has to see the gap in arrival time.
 
-| Second LC | Mixed assemblies | Accepted | Accepted and equal to neither LC sent |
-|---|---|---|---|
-| Random | 200,000 | 18 | 3 |
-| Same call, other source ID | 200,000 | 10,456 | 266 |
+`harness/emb_mix.c` runs the stitched trace on the C, 200,000 trials for each kind of LC change. The alias and GPS
+rows are the ones that matter: the hotspot passes the host's talker alias and GPS through, so one call carries
+different LCs in consecutive superframes.
 
-Same-call LCs share most columns, so the checks see few differences. About 1 in 750 such joins hands back a third,
-wrong LC. The one caller is the hotspot's network path (`core/hotspot/hotspotSplit.c`), which sends that LC on air
-in burst A. It needs six frames lost in a row on the host link, inside one call, across a change of talker without a
-header. The voice index the host sends can't see it: the gap is exactly one superframe, so the indexes still run
-1, 2, 3, 4. Exposure is low. The finding shows the method reaching an ordering fault that no single-frame test hits.
+| LC change between the superframes | Accepted | Accepted, equal to neither LC sent |
+|---|---|---|
+| Any two LCs | 20 | 5 |
+| Same group, new source ID | 10,597 | 296 |
+| Voice LC to alias header | 272 | 48 |
+| Alias block 1 to block 2 | 1,226 | 52 |
+| Voice LC to GPS | 264 | 46 |
+
+In ordinary alias rotation, about 1 stitch in 4,000 yields a wrong LC, and the hotspot sends that LC on air in
+burst A. A stitch needs four or more frames lost in a row on the host link inside one call. The assumption, not
+checked here, is that the host already fills network gaps before they reach the serial link, so exposure is low.
+
+## Mutation testing
+
+Each mutant is one change to the C. The run restores the file afterwards. A mutant is killed when the Lean vectors
+(`run_fec.sh`) or the decoder contracts (`fec_decoders`) fail. The unmutated baseline passes both.
+
+| Mutant | Killed by |
+|---|---|
+| CS: sum mod 32 | vectors |
+| Embedded LC: CS bits reversed | vectors |
+| Embedded LC: 11 data bits in row 2 | vectors |
+| Embedded LC: column parity row zero | vectors |
+| Short LC: parity row drops row 2 | vectors |
+| CRC-8 over 27 bits | vectors |
+| CACH: TACT bit order reversed | vectors |
+| Golay decoder accepts 4 errors | decoders |
+| QR decoder accepts 3 errors | decoders |
+| Embedded LC decoder skips the checksum | decoders (after adding the wrong-checksum case) |
+| Embedded LC decoder tolerates 2 bad columns | survives |
+
+The checksum mutant survived at first: no harness exercised the embedded LC decoder. `fec_decoders` now covers it.
+Every 1- and 2-bit error is corrected or refused, never turned into another LC. A matrix that is valid row by row and
+column by column but carries a wrong checksum is refused. That case kills the mutant.
+
+The 2-bad-column survivor is a policy choice, not a fault. With up to two bit errors it still never returns a wrong
+LC. It only accepts two errors in the parity row, which the code refuses today.
+
+Slice 1 also killed 10 mutants (H15113, H1393, Golay and QR generators, RS, CRC-CCITT and its inversion, CRC-8,
+TACT, H1712).

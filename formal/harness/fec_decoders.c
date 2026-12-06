@@ -122,6 +122,33 @@ int main(void)
 			}
 	}
 	printf("rs129: %ld checks, %ld failures so far\n", checks, fails);
+	// Embedded LC BPTC: every 1-bit error corrected, every 2-bit error corrected or refused (never another LC), and a
+	// matrix whose rows and columns are valid but whose checksum is not (the XOR of three code words) refused
+	for (int t = 0; t < 200; t++) {
+		uint8_t lc[DMR_LC_BYTES], bits[16], rx[16], out[DMR_LC_BYTES];
+		for (int i = 0; i < DMR_LC_BYTES; i++) lc[i] = rnd8();
+		dmr_emb_lc_encode_bits(lc, bits);
+		for (int a = 0; a < 128; a++)
+			for (int b = a; b < 128; b++) {
+				memcpy(rx, bits, 16);
+				rx[a >> 3] ^= (uint8_t)(0x80 >> (a & 7));
+				if (b != a) rx[b >> 3] ^= (uint8_t)(0x80 >> (b & 7));
+				bool ok = dmr_emb_lc_decode_bits(rx, out);
+				checks++;
+				if ((b == a && (!ok || memcmp(out, lc, DMR_LC_BYTES))) || (ok && memcmp(out, lc, DMR_LC_BYTES)))
+					FAIL("emblc errors at %d,%d: ok=%d, LC %s\n", a, b, ok, ok && memcmp(out, lc, 9) ? "wrong" : "-");
+			}
+		uint8_t l2[DMR_LC_BYTES], l3[DMR_LC_BYTES], b2[16], b3[16], x[DMR_LC_BYTES];
+		for (int i = 0; i < DMR_LC_BYTES; i++) { l2[i] = rnd8(); l3[i] = rnd8(); x[i] = lc[i] ^ l2[i] ^ l3[i]; }
+		dmr_emb_lc_encode_bits(l2, b2);
+		dmr_emb_lc_encode_bits(l3, b3);
+		for (int i = 0; i < 16; i++) rx[i] = bits[i] ^ b2[i] ^ b3[i];
+		checks++;
+		if (dmr_emb_lc_checksum(x) != (dmr_emb_lc_checksum(lc) ^ dmr_emb_lc_checksum(l2) ^ dmr_emb_lc_checksum(l3)) &&
+		    dmr_emb_lc_decode_bits(rx, out))
+			FAIL("emblc: a matrix with a wrong checksum was accepted\n");
+	}
+	printf("emblc: %ld checks, %ld failures so far\n", checks, fails);
 	printf("%s: %ld checks, %ld failures\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }
