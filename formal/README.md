@@ -426,6 +426,53 @@ the current modem interface can retract queued bursts. A hard mid-over stall is 
 a graceful end. The C probe recorded one abort and zero terminators. This model does not cover access or wake-up,
 PI or RC signaling, or chip and RF behavior.
 
+## Supplementary services
+
+[SuppSvc.tla](tla/SuppSvc.tla) follows `signalStart`, `signalTransmit`, `signalTick`, `signalTxDone`, `signalFinish`,
+`signalRunning`, `handleRadioCheck`, `handleCSBK`, and the reply staging in `dmrDataServiceTick`. It uses logical
+source and destination IDs from `dmrDataRadioCheckKind` and `dmrDataBuildCSBKAnswer`. The emergency paths are
+`emergencyTick`, `emergencyTxDone`, `emergencyFinish`, and `dmrDataServiceEmergencyAlarmCancel`, plus
+`start`, `dmr_emergency_tick`, `begin_call`, `dmr_emergency_heard`, `set_state`, and `stop`.
+
+TS 102 361-1 V2.7.1 §§7.2.0–7.2.1 and 9.3.32 define CSBK framing and opcode interpretation within a feature set.
+TS 102 361-2 V2.5.1 §§7.1.2 and 7.2 define other CSBK PDUs and information elements, including the emergency voice
+option (§7.2.1, table 7.11). The supplied editions do not define these conventional call-alert, radio-check, or alarm
+exchanges. TS 102 361-3 §5.4 is confirmed packet data, not a retry standard for these CSBKs. The behavioral checks
+come from [dmr-data.md §4](../docs/spec/dmr-data.md#4-csbk-signaling) and
+[dmr-emergency.md §§2–4](../docs/spec/dmr-emergency.md#2-the-emergency-alarm-csbk).
+
+| Config | TLC result |
+|---|---|
+| `SuppSvc.cfg` | `AckAnswersRequest` fails. A answers two tries of alert 1. One ACK closes alert 1 and the other closes alert 2, which never reached A. |
+| `SuppSvcStall.cfg` | `NoQueuedHang` fails. Switch to RX-only after the first unanswered try. The retry is still queued 10.5 s after its answer deadline. |
+| `SuppSvcEcho.cfg` | `AckAnswersRequest` fails. A makes an independent request. The radio hears its own returned reply and credits it to its request to A. |
+| `SuppSvcReply.cfg` | `EveryReply` fails. Requests 2–4 are addressed to us. With the first reply staged for TX and the second pending, the third is dropped. |
+| `SuppSvcEmergency.cfg` | `EmergencyReports` fails. Alarm attempt 1 fails, attempts 2–3 succeed, and the service posts `EMERGENCY_SENT`. |
+| `SuppSvcHeard.cfg` | `OneEmergencyAlert` fails. A's alarm, B's played emergency call, then A's repeat within 30 s yield three alerts instead of two. |
+| `SuppSvcHoldoff.cfg` | Pass, 46,737 distinct states. Hold off reissuing the same request tuple until the assumed response lifetime has elapsed. |
+| `SuppSvcStallFixed.cfg` | Pass, 26,953 distinct states. Fail a retry still queued on RX-only after the modeled deadline. |
+| `SuppSvcEchoFixed.cfg` | Pass, 61,945 distinct states. Require the canonical answer direction. Existing peers that reply with the swapped IDs would no longer be accepted. |
+| `SuppSvcReplyFixed.cfg` | Pass, 11 distinct states. Keep two pending replies in addition to the one staged for TX. |
+| `SuppSvcEmergencyFixed.cfg` | Pass, 307 distinct states. Keep any failed attempt in the final result. |
+| `SuppSvcHeardFixed.cfg` | Pass, 17 distinct states. Use the last activity for each of the modeled sources. |
+| `SuppSvcControl.cfg` | Pass, 7,073 distinct states. Timely replies, no losses, unmodified logic. |
+| `SuppSvcBreak.cfg` | Known-answer failure. Drop the response destination check and A's ACK to B satisfies our request to A. |
+
+The temporary `dmrDataServiceTest` probes reproduced all six cases at the C service boundary. The stale ACK posted
+two successful alerts from the two answers to the first alert. The RX-only retry was still queued with no failure
+event at 12 s and blocked a new request. Returned copies of the radio's real outgoing reply produced false success
+for both an FID 0 radio check and a call alert without either peer reply. Three serialized, addressed requests
+produced two replies after the channel cleared. A first alarm that timed out before TX plus two sent alarms produced
+`EMERGENCY_SENT`, not `EMERGENCY_FAILED`. A's repeat after B's emergency voice raised a third alert and another tone.
+Cancel followed by a late ordinary ACK left the emergency idle.
+
+The request IDs are observers, not wire fields. The holdoff assumes a 4.5 s hotspot response lifetime, not an ETSI
+bound or a measurement. Without a bound, two identical requests cannot be distinguished by an answer on the wire.
+Reply coverage is for a bounded burst train on one slot with replies enabled and the channel clearing before the
+reply timeout. It does not guarantee replies during indefinite contention. The emergency model permits an already
+committed alarm to finish after cancel but queues no new alarm after it. It does not model Tier III, RF bit errors,
+voice encoding, hot-mic/PTT takeover, or RF interoperability. The model switches do not change C.
+
 ```sh
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
@@ -498,4 +545,6 @@ cd formal/tla
 mkdir -p build/formal
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-WakeControl -config WakeControl.cfg Wake
+
+  -metadir build/formal/tlc-SuppSvcControl -config SuppSvcControl.cfg SuppSvc
 ```
