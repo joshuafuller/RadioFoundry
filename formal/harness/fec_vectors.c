@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Reads the Lean model's vector lines ("<code> <input hex> <expected hex>") on stdin and prints the same line with the
+// C code's result in place of the expected value, so a diff of the two files shows every disagreement.
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include "dmr/fec/dmrFec.h"
+#include "dmr/fec/dmrCach.h"
+#include "dmr/call/dmr_lc.h"
+
+static int hexbytes(const char *s, uint8_t *out)
+{
+	int n = 0;
+	for (; s[0] && s[1]; s += 2) {
+		char b[3] = {s[0], s[1], 0};
+		out[n++] = (uint8_t)strtoul(b, NULL, 16);
+	}
+	return n;
+}
+
+static void phex(const uint8_t *b, int n)
+{
+	for (int i = 0; i < n; i++)
+		printf("%02x", b[i]);
+}
+
+int main(void)
+{
+	char code[32], in[128], exp[128];
+	while (scanf("%31s %127s %127s", code, in, exp) == 3) {
+		unsigned long m = strtoul(in, NULL, 16);
+		printf("%s %s ", code, in);
+		if (!strcmp(code, "golay2008"))
+			printf("%lx\n", (unsigned long)dmrFecGolay2087Encode((uint8_t)m));
+		else if (!strcmp(code, "qr1607"))
+			printf("%lx\n", (unsigned long)dmrFecQr1676Encode((uint8_t)m));
+		else if (!strcmp(code, "hamming1712"))
+			printf("%lx\n", (unsigned long)dmrCachHamming1712Encode((uint32_t)m));
+		else if (!strcmp(code, "hamming1309"))
+			printf("%lx\n", (unsigned long)dmrFecHamming1393Encode((uint16_t)m));
+		else if (!strcmp(code, "hamming1511"))
+			printf("%lx\n", (unsigned long)dmrFecHamming15113Encode((uint16_t)m));
+		else if (!strcmp(code, "hamming0704"))
+			printf("%lx\n", (unsigned long)dmrCachTactEncode((m >> 3) & 1, (m >> 2) & 1, m & 3));
+		else if (!strcmp(code, "rs129")) {
+			uint8_t d[16], p[3];
+			hexbytes(in, d);
+			dmr_rs129_parity(d, p);
+			phex(p, 3);
+			printf("\n");
+		} else if (!strcmp(code, "crc8slc"))
+			printf("%x\n", dmrShortLcCrc8((uint32_t)m));
+		else if (!strcmp(code, "crcccitt")) {
+			uint8_t d[64];
+			int n = hexbytes(in, d);
+			printf("%x\n", dmr_crc_ccitt(d, (uint8_t)n));
+		} else
+			printf("unsupported\n");
+	}
+	return 0;
+}

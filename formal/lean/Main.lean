@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: MIT
+-- Copyright (c) 2026 The RadioFoundry Authors
+import DmrFec
+open DmrFec
+
+/-! Prints test vectors, one per line: "<code> <input hex> <expected hex>". The C harness reads the same lines. -/
+
+def hex (x : Nat) : String := String.ofList (Nat.toDigits 16 x)
+def hexBytes (bs : List Nat) : String := String.join (bs.map fun b => (if b < 16 then "0" else "") ++ hex b)
+
+/-- Deterministic pseudo-random stream (64-bit LCG), so the vectors are the same every run. -/
+def lcg (s : Nat) : Nat := (s * 6364136223846793005 + 1442695040888963407) % 2 ^ 64
+def randBytes (seed n : Nat) : List Nat × Nat := Id.run do
+  let mut s := seed
+  let mut out := #[]
+  for _ in [0:n] do
+    s := lcg s
+    out := out.push ((s >>> 33) % 256)
+  return (out.toList, s)
+
+def main : IO Unit := do
+  let codes := [("golay2008", golay2008), ("qr1607", qr1607), ("hamming1712", hamming1712),
+    ("hamming1309", hamming1309), ("hamming1511", hamming1511), ("hamming1611", hamming1611),
+    ("hamming0704", hamming0704)]
+  for (name, c) in codes do
+    for m in List.range (2 ^ c.k) do
+      IO.println s!"{name} {hex m} {hex (c.encode m)}"
+  -- RS(12,9): zero, every single-octet message, then random ones
+  let mut seed := 1
+  let mut msgs : List (List Nat) := [List.replicate 9 0]
+  for i in List.range 9 do
+    for v in [1, 2, 0x80, 0xFF] do
+      msgs := msgs ++ [(List.range 9).map fun j => if j == i then v else 0]
+  for _ in [0:500] do
+    let (m, s) := randBytes seed 9
+    seed := s
+    msgs := msgs ++ [m]
+  for m in msgs do
+    IO.println s!"rs129 {hexBytes m} {hexBytes (rsParity m)}"
+  -- CRC-8 over a 28-bit Short LC (4 octets, top nibble of octet 0 unused) and CRC-CCITT over 10/12 octets
+  for _ in [0:500] do
+    let (m, s) := randBytes seed 4
+    seed := s
+    let m := (m.getD 0 0 % 16) :: m.drop 1
+    IO.println s!"crc8slc {hexBytes m} {hex (crc8 ((bitsOfBytes m).drop 4))}"
+  for len in [10, 12] do
+    for _ in [0:500] do
+      let (m, s) := randBytes seed len
+      seed := s
+      IO.println s!"crcccitt {hexBytes m} {hex (crcCcitt (bitsOfBytes m))}"
