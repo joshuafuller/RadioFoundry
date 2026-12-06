@@ -430,4 +430,72 @@ PI or RC signaling, or chip and RF behavior.
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-CallTxControl -config CallTxControl.cfg CallTx
+
+## Repeater wake-up
+
+[Wake.tla](tla/Wake.tla) models BS-established timing from
+[dmr_call.c](../core/dmr/call/dmr_call.c). It follows `tx_access`, `tx_wakeup`, `tx_poll`,
+`tx_rewake`, `tx_finished`, and `dmr_call_data_tx`. The model includes queued modem completion
+and the prompt poll requested by `dmr_call_set_wake`'s callback. A wake attempt can get on air
+and go unreceived, end without a slot (immediate retry), or miss its completion event and take
+the guard path. `wake_sent_ms` is represented by clearing the post-wake observation on each
+attempt. A later BS idle can qualify the current attempt even if an earlier attempt activated
+the BS. A 30 ms step represents one slot.
+
+`rx_burst` and `repeater_up` use the 300 ms observation hold. Alternating CACH TC labels can
+extend a previously observed BS during data TX without receive, but cannot acquire one from
+nothing. AT reports inbound slot availability, not BS identity. Split-listening voice checks
+for a loss of outbound at 240 ms while sending and 540 ms while waiting for its first slot.
+The model checks fresh qualification, attempt limits, retry spacing, error on exhaustion,
+ownership of wake state, and re-key during drain or after the observation expires. It assumes
+the voice or data channel has cleared its separate access policy.
+
+TS 102 361-1 §§5.2.2.2.1 and 5.2.2.2.3–5 require qualifying the BS and checking the wake
+attempt limit. Annex F.1 caps `T_SyncWu` at 360 ms. Annex G.2.1 describes BS hibernation
+and hangtime, and §9.3.8 defines AT. TS 102 361-2 §5.1.1.1 defines activation and the
+BS response (idle on both slots). TS 102 361-3 §§5.3.0 and 5.4.0 apply activation to
+unconfirmed and confirmed IP data when the BS is hibernating. The 240/540 ms drop rules
+and one re-wake per key-up are firmware policy. TS 102 361-2 §6.1's transmit timeout is a
+separate limit, covered by the channel access lane.
+
+| Stock config | TLC counterexample | Variant and TLC result |
+|---|---|---|
+| `WakeTimer.cfg` | `SyncWindow`: wake sent, no BS burst decoded for 12 slots, still listening. | `WakeTimerFixed.cfg`: 360 ms window, pass (206,020 distinct states). |
+| `WakeBudget.cfg` | `WakeBudget`: three wake/answer cycles each followed by a 300 ms receive gap during talk permit. The fourth wake is queued on one PTT. | `WakeBudgetFixed.cfg`: test the limit on every entry into wake, pass (3,232). |
+| `WakeDrop.cfg` | `DropHandled`: after one successful re-wake, 240 ms of outbound silence leaves the restarted voice TX running. | `WakeDropFixed.cfg`: keep detecting misses after recovery. Drain and report failure after the second drop, pass (3,448). |
+| `WakeMonitor.cfg` | `QualifiedStart`: monitor accepts CC 2 idle as BS evidence, then starts voice configured for CC 1. | `WakeMonitorFixed.cfg`: use own-CC evidence for wake and TX admission, independent of the RX filter, pass (1,157). |
+
+`WakeControl.cfg` passes with no frame loss (7,756 distinct states). It includes sleeping
+and already-seen BS starts, short PTT, rapid voice re-key, PTT behind data, and ordinary
+hang expiry. `WakeBreak.cfg` bypasses the outbound check and violates `QualifiedStart`
+on an unqualified start.
+
+The temporary `dmrCallTest` probes used unmodified C with the host modem simulator
+(`make -C tests/host run-call`):
+
+- On a silent channel, the first wake was still waiting at 360 ms. The retry was queued at
+  600 ms after the first air completion. All three CSBKs went out and no payload did.
+  The radio reported `NO_REPEATER`. Each unanswered attempt adds 240 ms to the ETSI window.
+- With a long talk-permit hold, feed an idle after each wake and suppress the outbound
+  for 300 ms three times. One held PTT sent four wake CSBKs on a budget of three, with
+  no voice header or error yet. A user can get repeated permit/wake delays on a very marginal
+  path. The default-budget trigger needs three such gaps timed inside consecutive holds.
+- Drop the BS during split-listening TX, let one wake recover it, then drop it again with
+  the modem still clocking slots. After 900 ms the radio still indicated TX with no error
+  and had put 15 more voice bursts on air. If the BS is gone, peers hear no continuation.
+  This needs two losses on one held PTT and a modem that retains TX timing.
+- With digital monitor on, feed only CC 2 BS idles to a CC 1 channel. The stack reported
+  the repeater up and skipped activation. The simulator accepted three voice headers or a
+  data burst in separate runs. The intended repeater need not have been activated and cannot
+  be assumed to have heard the call. This needs a decodable co-channel BS of another CC.
+
+The variants are model switches, not firmware patches. The model covers split-listening
+voice and no-listen data, known CC on idle, and representative list/drain lengths. It does
+not prove modem reacquisition timing, unknown-CC voice sync handling, or RF interoperability.
+
+```sh
+cd formal/tla
+mkdir -p build/formal
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-WakeControl -config WakeControl.cfg Wake
 ```
