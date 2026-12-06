@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# DMR Rate 3/4 (shared trellis and hotspot burst path)
+shared state 7 tribit 7 point	core/fec/trellis.c	{ 6, 14, 0, 8, 4, 12, 2, 10 }	{ 6, 14, 0, 8, 4, 12, 2, 11 }
+shared first dibit from low bits	core/fec/trellis.c	raw[2 * t] = bits >> 2;	raw[2 * t] = bits & 3;
+shared interleave swaps first run pairs	core/fec/trellis.c	return 8 * (j / 2) + (j & 1);	return 8 * (j / 2) + ((j + 1) & 1);
+shared nonzero flush tribit	core/fec/trellis.c	t < FEC_TRELLIS_IN ? in[t] : 0;	t < FEC_TRELLIS_IN ? in[t] : 1;
+shared traceback drops tribit high bit	core/fec/trellis.c	out[t - 2] = (uint8_t)cur;	out[t - 2] = (uint8_t)(cur & 3);
+hotspot swaps first two tribit bits	core/hotspot/dmrDataFrame.c	(getBit(payload, 3 * i) << 2) | (getBit(payload, (3 * i) + 1) << 1)	(getBit(payload, 3 * i) << 1) | (getBit(payload, (3 * i) + 1) << 2)
+hotspot second info half one dibit early	core/hotspot/dmrDataFrame.c	return (n < 98) ? n : (n + 68);	return (n < 98) ? n : (n + 66);
+hotspot traceback drops tribit low bit	core/hotspot/dmrDataFrame.c	setBit(payload, bit + 2, state & 1);	setBit(payload, bit + 2, state & 2);

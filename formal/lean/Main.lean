@@ -95,6 +95,37 @@ def main : IO Unit := do
     IO.println s!"rc_info {hex command} {hex (rcInfo command)}"
   for info in List.range 2048 do
     IO.println s!"rc_info_decode {hex info} {rcInfoDecode info}"
+  -- B.2.4: 196 bits in air order, with a zero low nibble to finish the last hex octet.
+  let packDibits (d : List Nat) := hexBytes ((List.range 25).map fun i =>
+    ((d.drop (4 * i)).take 4 ++ (if i == 24 then [0, 0] else [])).foldl (fun a b => 4 * a + b) 0)
+  let mut trellisSeed := 1
+  for i in List.range 503 do
+    let (random, s) := randBytes trellisSeed 18
+    trellisSeed := s
+    let m := match i with
+      | 0 => List.replicate 18 0
+      | 1 => List.replicate 18 255
+      | 2 => 0x40 :: List.replicate 17 0
+      | _ => random
+    let d := trellisEncode m
+    let packed := packDibits d
+    IO.println s!"trellis34_enc {hexBytes m} {packed}"
+    IO.println s!"trellis34_dec {packed} {hexBytes m}"
+    IO.println s!"trellis34_frame {hexBytes m} {packed}"
+    IO.println s!"trellis34_single {packed} {hexBytes m}"
+    IO.println s!"trellis34_single_finding {packed} {hexBytes m}"
+    for n in [2, 3] do
+      for _ in List.range 20 do
+        let mut corrupted := d.toArray
+        let mut positions : List Nat := []
+        for _ in List.range n do
+          let (rnd, s) := randBytes trellisSeed 3
+          trellisSeed := s
+          let available := (List.range 98).filter fun j => !positions.contains j
+          let j := available[(256 * rnd[0]! + rnd[1]!) % available.length]!
+          positions := j :: positions
+          corrupted := corrupted.modify j fun old => old ^^^ (1 + rnd[2]! % 3)
+        IO.println s!"trellis34_err{n} {packDibits corrupted.toList} {hexBytes m}"
   for len in [10, 12] do
     for _ in [0:500] do
       let (m, s) := randBytes seed len
