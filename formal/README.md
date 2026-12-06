@@ -379,3 +379,70 @@ cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-ChanAccessControl -config ChanAccessControl.cfg ChanAccess
 ```
+
+## Hotspot network stream
+
+[`HotspotNet.tla`](tla/HotspotNet.tla) follows `mmdvm_frame`, `dmr_data`, and the ACK/NAK dispatch, split
+`ext_frame`, `net_burst`, `tx_net_frame`, `tx_sched`, and `sched_commit`, and the per-slot queues, silence,
+and timeout terminators in `bsOutboundPush` and `bsOutboundNext`. For the single-frequency repeater (SFR),
+it follows `alt_net_frame`, `sfrEngineNetBurst`, `sfrEngineOutboundSlot`, and `make_tx`. The SFR maps both
+data commands to one outbound stream. In split mode the call state is independent per slot. CACH AT and Short
+LC are deliberately shared and are not part of that isolation check.
+
+The order and sync checks use ETSI TS 102 361-1 V2.7.1 §§5.1.1–5.1.2, 7.1.3.0, and 9.1.1 (table 9.2) and
+TS 102 361-2 V2.5.1 §§5.2.1.1 and 5.2.2.1. One terminator means one end-of-transmission marker for this hotspot,
+not the extra terminators permitted for BS reserved hangtime. For the embedded LC, either the host's complete
+LC for that call or the voice header LC is valid. The existing mixed-fragment path is represented by the
+`FixStitch` switch and is not a new finding. Header resets clear the split path's embedded assembly/cache and
+both paths' terminator latch. The separate zero-control index check catches what the header does not reset.
+
+All config names below have the `HotspotNet` prefix. The fixed configs check candidate rules in the model,
+not patched firmware. Numbers are distinct states.
+
+| C path | Stock config and first violation | Fixed config and result |
+|---|---|---|
+| Split buffer, SFR | `Order`, `SfrOrder`: `AirOrder`, A B D after C is lost | `OrderFixed` (160), `SfrOrderFixed` (80): drop an explicit repeat, fill missing positions before resuming or terminating |
+| Split buffer, SFR | `Index`, `SfrIndex`: `FreshIndex`, old C supplies the index for the new call's first zero-control B | `IndexFixed` (44), `SfrIndexFixed` (22): reset on header and recognize first-fragment EMB as B at the boundary |
+| Split buffer, SFR | `Handoff`, `SfrHandoff`: `HandoffClosed`, Bravo's header goes out before Alpha's terminator | `HandoffFixed` (90), `SfrHandoffFixed` (45): finish the old transmission before the new header |
+| Split buffer, SFR | `StaleTerm`, `SfrStaleTerm`: `TermOwner`, Alpha's delayed terminator goes out between Bravo's B and C | `StaleTermFixed` (82), `SfrStaleTermFixed` (41): close on handoff and filter a late terminator for a different LC |
+| Split buffer | `LateTerm`: `Termination`, timeout sends one terminator and a late host terminator sends another | `LateTermFixed` (70): finish at F and suppress the matching late terminator |
+| Split buffer | `SplitTimeout`: `AirOrder`, timeout emits a local terminator partway through a silence superframe | `SplitTimeoutFixed` (68): finish at F before the local terminator |
+| SFR | `SfrExpiry`: `Termination`, silence/outbound idle and unkey without a terminator | `SfrExpiryFixed` (34): send EOT on expiry at a superframe boundary |
+| SFR | `SfrLc`: `WholeEmbedded`, Alpha's first A uses Bravo's LC already in `netLc` | `SfrLcFixed` (34): bind the LC with the queued voice stream |
+| Split scheduled | `Sched`: `TimelyTerm`, same-counter retransmission deletes the pending terminator | `SchedFixed` (62): keep the pending terminator |
+| Split buffer | `Full`: `TimelyTerm`, the full queue refuses Alpha's terminator but sets the repeat latch. A retry is ignored and Bravo's header takes the next available RF position. | `FullFixed` (118): record the terminator only after admission |
+
+The temporary probes in `splitDuplexTest.c` and `hotspotSfrTest.c` exercised unmodified C through the host frame
+entry points and the simulated air path. Both modes sent `ABBCDEFT`, `ABDEFT`, and `ABCDET` for a duplicate B,
+missing C, and missing F. Both sent Bravo's zero-control B as D after Alpha's final C. On handoff the first
+on-air terminator belonged to Bravo. An Alpha terminator delayed into Bravo's voice went out between B and C.
+Split emitted a second, host-supplied terminator after its own timeout terminator. Without the late frame,
+the timeout terminator followed silence burst C rather than F in the simulator. The full-buffer probe got
+NAK 5, then two free entries and an ignored retry. Bravo's header went out without Alpha's terminator. For
+scheduled TX, the first request got QUEUED, its resend got REPLACED, and a retry after commit got LATE.
+A silence A went out at the requested terminator counter, with a local terminator 480 ms later.
+SFR timed out and unkeyed after six voice bursts and no terminator. In the SFR overlap probe, Alpha's
+header source ended in `11` but reassembling the four actual simulated B–E fields gave Bravo's whole LC,
+source ending in `12`.
+
+`Control` (96 states) and `SfrControl` (44) pass with no impairments. `NoStitch` (62) passes the impaired
+embedded-LC check with the gap-reset switch on. The known-answer `CrossWire` breaks `SlotIsolation` on the
+first TS2 voice frame by writing its network state into TS1. `StrictAck` fails on the first valid split
+frame, and `StrictAckFixed` (96) passes if split success is ACKed. That is a policy difference, not a
+firmware defect. MMDVM §§2.2, 2.8 and 6.2 specify silence or ACK on normal success, one ACK/NAK in SFR,
+and a NAK on refusal. Scheduled TX instead has one vendor outcome per request (split-duplex §3.9).
+The probe observed zero replies on a valid split header and one NAK 4 on a malformed one. SFR gave one
+ACK and one NAK 4, respectively.
+
+The scripts exercise bounded, ordered modem handoffs under loss, duplication, and delay. They use one
+60 ms opportunity per slot and abstract the driver's lookahead and key-up. In the scheduled case the first
+modeled counter is already inside the allowed window and one numbered TS1 or TS2 opportunity at a time
+is committed. The model does not cover arbitrary host reorderings, color codes, malformed RF, RF-priority
+cut-in, actual driver FIFO timing, lease or duty limits, or interoperability. Ordinary simplex is not a
+BS outbound and is not modeled.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-HotspotNetControl -config HotspotNetControl.cfg HotspotNet
+```
