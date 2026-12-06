@@ -239,3 +239,42 @@ The same rejection at codes 0–6 is not explained by that note. In all, 30 `ta_
 
 The normal gate agrees on 16,604 vectors (5,292 for this lane). Changing Lean's GPS opcode from 8 to 9 makes 1,208
 vectors disagree. `mutants/lc.tsv` checks nine mistakes across all six C entry points, with no survivors.
+
+## Confirmed data receive
+
+[`tla/CnfRx.tla`](tla/CnfRx.tla) models `confirmedHeader`, `confirmedBlock`, `confirmedFinish`, and the stall and
+retry flags in `dmrData.c`, plus `dmrDataServiceRxBurst`, `dmrDataServiceTick`, `rxResult`, `handlePacket`,
+`rxDuplicate`, and `peerFind` in `dmrDataService.c`. The checks come from TS 102 361-1 §§9.2, 9.3.23–9.3.25 and
+table 8.3, and TS 102 361-3 §5.4. The model uses two-block, single-fragment IP packets with S clear and FSN `1000`.
+It covers both a sender that steps N(S) and a sender that always uses zero. Data transmissions stay in order,
+but responses can be lost or arrive late. CRC-32 and folded duplicate-signature collisions are outside the model.
+
+| Config | TLC result | Temporary C probe |
+|---|---|---|
+| `CnfRxGiveUp.cfg` | `OnePacket` fails. A holds its first block. A's retry header and B's first header are lost. B's whole retry with F clear and N(S) 0 combines blocks from A and B. | SACK flags `0xfd`, then old block 0 and new block 1 in the buffer. CRC NACK `0x48`, no handoff. The same whole retry passes after the hold is cleared. |
+| `CnfRxAge.cfg` | `AtMostOnce` fails. The ACK is lost, the duplicate window expires, and the retry changes `delivered` from `<<1>>` to `<<1, 1>>`. | An identical retry after 20,180 ms got ACK `0x08` and a second packet callback. |
+| `CnfRxEvict.cfg` | `AtMostOnce` fails. Four intervening peers evict peer 1 before its retry, yielding `delivered = <<1, 2, 3, 4, 5, 1>>`. | An identical retry after 3,180 ms got ACK `0x08` and a second packet callback for the original peer. |
+| `CnfRxGiveUpFull.cfg` | Pass, 149 distinct states. `ZeroFullOnly` NACKs instead of holding blocks for a modeled always-zero sender. | Model variant only. |
+| `CnfRxAgeKeep.cfg` | Pass, 4 distinct states. `KeepPeer` keeps duplicate history without expiry. | Model variant only. |
+| `CnfRxEvictKeep.cfg` | Pass, 8 distinct states. `KeepPeer` keeps one entry per modeled sender without eviction. | Model variant only. |
+| `CnfRxClean.cfg` | Pass, 7 distinct states with losses off. | No-loss control. |
+| `CnfRxBadSack.cfg` | `ExactSack` fails. `BreakSack` asks for both blocks when only block 2 is missing (one-based model positions). | Deliberate model break. |
+| `CnfRx.cfg` | `Checked` fails when a first-try block has a CRC-9 mismatch but the packet CRC-32 passes. | Intentional receiver policy, not counted as a defect. |
+| `CnfRxStrict.cfg` | Pass, 67,751 distinct states with strict CRC-9 admission in the general loss scenario. | Model variant only. |
+
+The three finding probes fed rate 3/4 bursts through `dmrDataServiceRxBurst` and advanced the service clock in
+`dmrDataServiceTest.c`. They did not edit receiver state. The age trace requires an ACK loss and a retry delayed
+past 20 s. TS 102 361-3 Annex A.1 leaves the response wait to the designer and recommends a 60 s maximum for
+the overall data transmission attempt. The age and eviction results show limits of the firmware's duplicate
+history, not duplicate inbox entries or a measured frequency on air. The mixed-buffer trace shows a rejected
+retry, not delivery of corrupt data.
+
+`Checked` retains the strict expectation. On the first try the C can keep a CRC-9-bad block by arrival position
+and accept the packet if CRC-32 passes. It counts the mismatch and still drops CRC-9-bad blocks during selective
+retry. The passing switches are bounded model variants, not firmware fixes or a general conformance result.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-CnfRxClean -config CnfRxClean.cfg CnfRx
+```
