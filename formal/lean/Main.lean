@@ -137,9 +137,10 @@ def main : IO Unit := do
       let opts := if i < 32 then i else m[6]!
       let svc := voiceOptions group (opts / 16 % 2 == 1) (opts / 8 % 2 == 1) (opts / 4 % 2 == 1) (opts % 4)
       let fields := [0, svc] ++ lcOctets 3 dst ++ lcOctets 3 src
-      let pdu := hexBytes (voiceLc group svc dst src)
-      IO.println s!"lc_pack {hexBytes ([0, if group then 0 else 1] ++ fields)} {pdu}"
-      IO.println s!"lc_unpack {pdu} {hexBytes ([0, voiceOpcode group] ++ fields)}"
+      let pf := i % 2
+      let pdu := hexBytes (voiceLcPf pf group svc dst src)
+      IO.println s!"lc_pack {hexBytes ([pf, if group then 0 else 1] ++ fields)} {pdu}"
+      IO.println s!"lc_unpack {pdu} {hexBytes ([pf, voiceOpcode group] ++ fields)}"
   -- Single-byte ASCII / ISO encoder inputs and wire-format decoder inputs for all four formats.
   for fmt in List.range 4 do
     for len in List.range (aliasMax fmt + 1) do

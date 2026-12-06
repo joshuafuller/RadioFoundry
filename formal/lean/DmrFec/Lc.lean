@@ -94,4 +94,10 @@ example : (List.range 4).map (fun f => aliasRead (aliasLc f (List.range (aliasMa
     (List.range 4).map (fun f => some (f, List.range (aliasMax f))) := by native_decide
 example : gpsRead (gpsLc 7 (-8388608) 16777215) = (7, -8388608, 16777215) := by native_decide
 
+/-- The same with the Protect Flag (TS 102 361-1 9.1.6 Full LC layout, 9.3.10: PF is the first bit of octet 0) set as given. -/
+def voiceLcPf (pf : Nat) (group : Bool) (svc dst src : Nat) : List Nat :=
+  match voiceLc group svc dst src with
+  | o0 :: rest => (o0 + 128 * pf) :: rest
+  | [] => []
+
 end DmrFec
