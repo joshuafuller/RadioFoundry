@@ -239,3 +239,46 @@ The same rejection at codes 0–6 is not explained by that note. In all, 30 `ta_
 
 The normal gate agrees on 16,604 vectors (5,292 for this lane). Changing Lean's GPS opcode from 8 to 9 makes 1,208
 vectors disagree. `mutants/lc.tsv` checks nine mistakes across all six C entry points, with no survivors.
+
+## Call receive
+
+[CallRx.tla](tla/CallRx.tla) models `dmr_call_poll`, `handle_event`, `rx_burst`, `rx_header_lc`, `rx_lc`,
+`rx_late_entry`, `rx_embedded`, and `rx_end` in [dmr_call.c](../core/dmr/call/dmr_call.c). It follows one color code
+and timeslot, with ordered burst opportunities 60 ms apart. The modem reports a complete LC at F only if this
+superframe's B–E fragments arrived. The core never calls `dmr_emb_rx_push` or `dmr_emb_lc_decode_bits` on this path.
+The hotspot host path that calls the software reassembler is covered by `EmbRx.tla`.
+
+TS 102 361-1 §§5.1.2 and 7.1.3 specify framing, including outbound data sync in place of the next A.
+TS 102 361-2 §§5.2.1 and 5.2.2 cover group and individual voice addressing, late entry, and end of transmission.
+Section 6.1 permits stopping on transmit timeout without a terminator. The local receive fade is 390 ms, first
+observed at 420 ms on the model's 60 ms grid. It is not the repeater's call hangtime. The data trace uses a
+base-station outbound data header followed by seven rate-1/2 blocks (TS 102 361-3 §5.3.1.1).
+
+| Config | TLC result |
+|---|---|
+| `CallRx.cfg` | `NewOverIdentity` fails. Alpha's F arrives, Alpha's terminator and Bravo's header are lost, then Bravo's A arrives with Alpha still shown. |
+| `CallRxData.cfg` | `DataEnds` fails. Data header replaces the next A, but Alpha stays open. |
+| `CallRxDataFade.cfg` | `FadeBound` fails on the same trace at 420 ms after F. The sixth data block refreshes the voice timeout. |
+| `CallRxGapFixed.cfg` | Pass, 5,744 distinct states. Reacquire after a missing slot that could have carried a new header. |
+| `CallRxTimeoutFixed.cfg` | Pass, 3,593 distinct states. Same rule when the previous sender stops without a terminator. |
+| `CallRxDataFixed.cfg` | Pass, 23 distinct states. Treat the outbound data sync as end of voice. |
+| `CallRxControl.cfg` | Pass, 24 distinct states. No losses, stock receiver. |
+| `CallRxHandoff.cfg` | Pass, 1,237 distinct states. Headerless source change at a superframe boundary on a continuous downlink. |
+| `CallRxEarly.cfg` | Known-answer failure. Report the LC on B rather than F. With the header lost and only B's fragment received, `LateEntryEvidence` fails. |
+
+The temporary `dmrCallTest` probes replayed both failures at the modem interface. After the lost terminator and
+header, the stack played three frames of private call `9997031 → 9997041` with `9997030 → TG 91` still shown.
+At Bravo's F it showed the correct private call and stopped playing it. With the data header and seven blocks in
+place of more voice, the stack was still in `RX_VOICE` with no voice sink end at 480 ms after F.
+
+A heard new header replaces the old identity even if the terminator was lost. A headerless handoff is not the
+normal ETSI sequence for a new over. In a continuous outbound stream the new source is knowable at the next valid
+voice LC, and the model checks replacement there, not during the preceding A–E. The gap variant models a
+conservative policy and can also mute a call that is merely fading. Neither variant is a C change. The model does
+not exercise chip reassembly, bit errors, delayed reports, or RF interoperability.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-CallRxControl -config CallRxControl.cfg CallRx
+```
