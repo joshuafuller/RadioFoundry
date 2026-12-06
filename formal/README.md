@@ -143,3 +143,38 @@ fault is outside this model. The best remaining suspect is the same tear one lev
 
 A bench test can settle it. Send long overs with an alias set, capture with the SDR, and look for LCs that are
 neither the voice LC nor an alias LC at the alias-to-voice switches.
+
+## Rate 3/4 trellis
+
+`DmrFec/Trellis.lean` models TS 102 361-1 V2.7.1 B.2.4, figures B.7/B.8 and tables B.6–B.10, with the dibit values
+from table 10.3. `native_decide` checks all 64 state/tribit entries and proves that each of the 16 dibit pairs has
+exactly one constellation point. The vectors compare all 196 transmitted bits for 500 seeded random 18-octet inputs,
+all-zero, all-one, and the collision witness below. The unused low nibble of the last vector octet is zero.
+
+The C checks exercise `fec_trellis_encode` and `fec_trellis_decode` at `FEC_TRELLIS_3_4` and the independent
+`dmrDataBurstToFrame`/`dmrDataFrameToBurst` implementation. The hotspot places the information bits on either side of
+the 68 center bits (figure 6.5). `bsOutboundRawSlot` delegates the 18-octet, host-CRC burst to that path and replaces
+the MS sync with BS data sync. A separate host check with split duplex enabled matched all 503 BS bursts on those
+196 bits, BS data sync, and slot type. The hotspot table comments miscite B.7/B.8/B.9 for interleave/FSM/constellation. The
+tables are B.9/B.7/B.8 respectively, and their contents agree with the model.
+
+| Decode input | Recovered on each C path |
+|---|---:|
+| Clean | 503 / 503 |
+| One dibit substituted, all three alternatives | 101,990 / 147,882 (68.97%) |
+| One bit flipped within a dibit (subset, gating) | 98,588 / 98,588 |
+| Both bits flipped within a dibit (subset, finding) | 3,402 / 49,294 |
+| Two distinct dibits substituted (sampled) | 4,416 / 10,060 (43.90%) |
+| Three distinct dibits substituted (sampled) | 2,609 / 10,060 (25.93%) |
+
+The requested guarantee for arbitrary single-dibit substitutions is impossible for these hard dibits. B.2.4 tables
+B.7–B.10 encode `000000000000000000000000000000000000` and `400000000000000000000000000000000000` with differences only
+at transmit dibits 0 and 26 (zero-based), as checked in Lean. The received vector
+`e2222222222222222222222222222222222222222222222220` is one dibit away from each. For the all-zero input the decoder
+contract expects all zeros, but both C decoders return `400000000000000000000000000000000000`. The received word is
+two bits from the all-zero codeword and one bit from the alternative. The clause specifies encoding, not a decoder
+guarantee.
+
+`trellis34_single_finding` retains all 98 both-bit substitutions per word. Its C output in `build/formal/c.txt`
+records the first failure and the miss count for each decoder. The finding and the two- and three-dibit samples are
+report-only and do not gate the conformance diff. `formal/mutants/trellis.tsv` checks the shared and hotspot C paths.

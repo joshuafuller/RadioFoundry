@@ -10,6 +10,8 @@
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/dmrData.h"
+#include "fec/trellis.h"
+#include "hotspot/dmrDataFrame.h"
 
 // The C's constants by the spec's names (DMR_TYPE_*, DMR_LCSS_*, and the sync patterns the code builds bursts with)
 struct named { const char *name; unsigned long long v; };
@@ -115,7 +117,80 @@ int main(void)
 			printf("\n");
 		} else if (!strcmp(code, "cachil"))
 			printf("%x\n", dmrCachInterleave((uint8_t)(m >> 17), (uint32_t)(m & 0x1FFFF)));
-		else
+	else if (!strcmp(code, "trellis34_enc") || !strcmp(code, "trellis34_frame")) {
+		dmrBurst_t burst = {.dataType = DMR_TYPE_RATE_3_4, .length = 18};
+		uint8_t packed[25] = {0};
+		hexbytes(in, burst.payload);
+		if (!strcmp(code, "trellis34_enc")) {
+			uint8_t tribits[48] = {0}, dibits[98];
+			for (int b = 0; b < 144; b++)
+				tribits[b / 3] |= ((burst.payload[b / 8] >> (7 - b % 8)) & 1) << (2 - b % 3);
+			fec_trellis_encode(FEC_TRELLIS_3_4, tribits, dibits);
+			for (int i = 0; i < 98; i++) packed[i / 4] |= dibits[i] << (6 - 2 * (i % 4));
+		} else {
+			uint8_t frame[33] = {0};
+			if (!dmrDataBurstToFrame(&burst, 0, frame)) {
+				puts("rejected");
+				continue;
+			}
+			// Figure 6.5 places 98 info bits on either side of the 68 center bits.
+			for (int b = 0; b < 196; b++) {
+				int p = b < 98 ? b : b + 68;
+				packed[b / 8] |= ((frame[p / 8] >> (7 - p % 8)) & 1) << (7 - b % 8);
+			}
+		}
+		phex(packed, sizeof packed);
+		putchar('\n');
+	} else if (!strcmp(code, "trellis34_dec") || !strcmp(code, "trellis34_single") ||
+		   !strcmp(code, "trellis34_single_finding") || !strcmp(code, "trellis34_err2") ||
+		   !strcmp(code, "trellis34_err3")) {
+		bool clean = !strcmp(code, "trellis34_dec");
+		bool single = !strcmp(code, "trellis34_single");
+		bool finding = !strcmp(code, "trellis34_single_finding");
+		uint8_t packed[25], expected[18], dibits[98];
+		hexbytes(in, packed);
+		hexbytes(exp, expected);
+		for (int i = 0; i < 98; i++) dibits[i] = (packed[i / 4] >> (6 - 2 * (i % 4))) & 3;
+		int misses = 0, frame_misses = 0;
+		// A dibit substitution either flips one of its two bits or flips both.
+		for (int i = 0; i < (single ? 196 : finding ? 98 : 1); i++) {
+			int pos = single ? i / 2 : i;
+			int mask = single ? 1 << (i % 2) : finding ? 3 : 0;
+			uint8_t tribits[48], decoded[18] = {0}, frame[33] = {0};
+			dmrBurst_t burst;
+			dibits[pos] ^= mask;
+			int metric = fec_trellis_decode(FEC_TRELLIS_3_4, dibits, tribits);
+			for (int b = 0; b < 144; b++)
+				decoded[b / 8] |= ((tribits[b / 3] >> (2 - b % 3)) & 1) << (7 - b % 8);
+			for (int b = 0; b < 196; b++) {
+				int p = b < 98 ? b : b + 68;
+				frame[p / 8] |= ((dibits[b / 2] >> (1 - b % 2)) & 1) << (7 - p % 8);
+			}
+			dibits[pos] ^= mask;
+			bool bad = memcmp(decoded, expected, sizeof expected) || (clean && metric != 0);
+			bool frame_bad = !dmrDataFrameToBurst(DMR_TYPE_RATE_3_4, frame, &burst) ||
+				burst.length != 18 || memcmp(burst.payload, expected, sizeof expected);
+			if ((clean || single) && (bad || frame_bad)) {
+				printf("mismatch-%d-", i);
+				phex(bad ? decoded : burst.payload, sizeof expected);
+				break;
+			}
+			if (finding && !misses && !frame_misses && (bad || frame_bad)) {
+				printf("dibit-%d-", pos);
+				phex(bad ? decoded : burst.payload, sizeof expected);
+				putchar(' ');
+			}
+			misses += bad;
+			frame_misses += frame_bad;
+		}
+		if (clean || single) {
+			// If a mismatch was printed, appending the expected value still leaves a failing diff.
+			puts(exp);
+		} else {
+			// run_fec.sh excludes the reported samples and known failing contract from its gating diff.
+			printf("%d %d unsupported\n", misses, frame_misses);
+		}
+	} else
 			printf("unsupported\n");
 	}
 	return 0;
