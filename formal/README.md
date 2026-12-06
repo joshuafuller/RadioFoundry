@@ -143,3 +143,47 @@ fault is outside this model. The best remaining suspect is the same tear one lev
 
 A bench test can settle it. Send long overs with an alias set, capture with the SDR, and look for LCs that are
 neither the voice LC nor an alias LC at the alias-to-voice switches.
+
+## LC PDUs, talker alias, GPS Info
+
+`DmrFec/Lc.lean` models TS 102 361-2 V2.5.1 §§5.4.3, 7.1.1.1–7.1.1.5, 7.2.1, 7.2.15–7.2.19 and Annex B.1.
+The common header comes from TS 102 361-1 V2.7.1 figure 7.1 and §9.3.10.
+
+| Vector kind | Passing | Coverage |
+|---|---:|---|
+| `lc_pack`, `lc_unpack` | 1,024 each | Both call types, random and boundary IDs, all standardized service option combinations |
+| `ta_encode` | 452 | Every length from empty to capacity for 7-bit and ISO 8-bit, including the C encoder's ISO fallback selectors |
+| `ta_push` | 1,584 | All four wire formats and every length, including multibyte text, reverse order and every single missing PDU |
+| `gps_encode`, `gps_decode` | 640, 568 | All eight error codes, signed random points across the full range, wire extrema and out-of-range encoder inputs |
+
+The voice model clears PF, FID and reserved bits for standardized PDUs. Privacy is undefined here, and the model sets
+the broadcast bit only for group calls. The alias length counts code units, not Unicode scalar values. The receiver
+can conclude that one alias is complete once it has its header and every required block opcode. The spec does not
+prescribe buffering, preview text or how to associate blocks with different aliases. The harness compares the completed
+text with the C display policy (printable ASCII, or one `?` per other scalar) and checks completeness after each push.
+The model zero-fills unused payload bits and decodes a length-zero header. The C transmit API omits an empty alias
+and sends only 7-bit or ISO 8-bit, mapping both Unicode selectors to ISO 8-bit. Unicode receive vectors are built
+directly from the wire model.
+
+For GPS, the plain-text spec's `225` and `224` mean 2²⁵ and 2²⁴, from the field widths in table 7.3. The coordinates
+denote cell centers. The harness uses nearest-center quantization and rounds decoded centers to the nearest
+`1e-7` degree, with half ties away from zero. The spec describes the representable range, not how to handle API inputs
+outside it. The clamp vectors exercise the C API policy, including the asymmetry of the two's complement endpoints.
+
+### Findings
+
+Finding vectors keep the spec expectation. Run `LC_FINDINGS=1 formal/run_fec.sh` to compare them and get
+`DISAGREE`. They are excluded from the passing baseline and mutation run.
+
+| Finding | Wire vector (hex, PDUs separated by spaces) | Spec and display expectation | C result |
+|---|---|---|---|
+| Unicode completion counts scalars instead of code units (§§5.4.3, 7.2.18–7.2.19) | `04008c5d23e282ac26` (UTF-8) and `0400c6d83dde000404` (UTF-16BE) | All six UTF-8 or three UTF-16BE units are in the header. Complete, displayed as `]#?&` and `??`, respectively. | Incomplete for both. Without a padding unit or all four PDUs, C waits for six or three rendered characters. |
+| In-band U+0000 is treated as padding (§§5.4.3, 7.2.18–7.2.19) | `04008e410042434445 050046000000000000` | Seven UTF-8 code units. Incomplete after the header, then complete with `A?BCDEF`. | Complete with `A` after the header, still `A` after block 1. |
+| GPS rejects a valid coordinate pair (§§7.1.1.3, 7.2.15–7.2.17) | `080000000000000000` | Latitude 0°, longitude 0°, position error code 0 (less than 2 m). | Rejected as no fix, regardless of the position error field. |
+
+Position error code 7 may indicate a failed fix under §7.2.15. The model still decodes its coordinate fields.
+The same rejection at codes 0–6 is not explained by that note. In all, 30 `ta_push_finding` and eight
+`gps_decode_finding` vectors disagree, including the code 7 policy case.
+
+The normal gate agrees on 16,604 vectors (5,292 for this lane). Changing Lean's GPS opcode from 8 to 9 makes 1,208
+vectors disagree. `mutants/lc.tsv` checks nine mistakes across all six C entry points, with no survivors.

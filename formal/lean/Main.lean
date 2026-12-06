@@ -77,6 +77,102 @@ def main : IO Unit := do
         IO.println s!"emb {hex (cc * 8 + (if p then 4 else 0) + l)} {hex (embPdu cc p l)}"
     for dt in List.range 16 do
       IO.println s!"slottype {hex (cc * 16 + dt)} {hexBytes ((List.range 33).map fun i => bitsToNat (((slotTypeBurst cc dt).drop (8 * i)).take 8))}"
+  -- Full LC pack arguments: PF, call type selector (0 group, 1 unit), FID, options, destination, source.
+  let mut lcSeed := seed
+  for group in [true, false] do
+    for i in List.range 512 do
+      let (m, s) := randBytes lcSeed 7
+      lcSeed := s
+      let dst := if i == 0 then 0 else if i == 1 then 0xffffff else lcUInt (m.take 3)
+      let src := if i == 0 then 0xffffff else if i == 1 then 0 else lcUInt ((m.drop 3).take 3)
+      let opts := if i < 32 then i else m[6]!
+      let svc := voiceOptions group (opts / 16 % 2 == 1) (opts / 8 % 2 == 1) (opts / 4 % 2 == 1) (opts % 4)
+      let fields := [0, svc] ++ lcOctets 3 dst ++ lcOctets 3 src
+      let pdu := hexBytes (voiceLc group svc dst src)
+      IO.println s!"lc_pack {hexBytes ([0, if group then 0 else 1] ++ fields)} {pdu}"
+      IO.println s!"lc_unpack {pdu} {hexBytes ([0, voiceOpcode group] ++ fields)}"
+  -- Single-byte ASCII / ISO encoder inputs and wire-format decoder inputs for all four formats.
+  for fmt in List.range 4 do
+    for len in List.range (aliasMax fmt + 1) do
+      for sample in List.range 4 do
+        let (m, s) := randBytes lcSeed len
+        lcSeed := s
+        let mut units := #[]
+        let mut displayed := #[]
+        for b in m do
+          let left := len - units.size
+          if left > 0 then
+            let ascii := 32 + b % 95
+            let token :=
+              if sample == 0 then [ascii]
+              else if fmt == 0 then [1 + b % 127]
+              else if fmt == 1 then [1 + b % 255]
+              else if fmt == 2 && left >= 4 && b % 4 == 0 then [0xf0, 0x9f, 0x98, 0x80]
+              else if fmt == 2 && left >= 3 && b % 4 == 1 then [0xe2, 0x82, 0xac]
+              else if fmt == 2 && left >= 2 && b % 4 == 2 then [0xc3, 0xa9]
+              else if fmt == 3 && left >= 2 && b % 3 == 0 then [0xd83d, 0xde00]
+              else if fmt == 3 && b % 3 == 1 then [0x400 + b]
+              else [ascii]
+            units := units ++ token.toArray
+            let c := token.head!
+            displayed := displayed.push (if c >= 32 && c <= 126 then c else 63)
+        let pdus := aliasLc fmt units.toList
+        if fmt < 2 && (len != 0 || sample == 0) then
+          let encoding := if len == 0 then [0] else pdus.length :: pdus.flatten
+          -- The C API maps every selector other than 7-bit to ISO 8-bit.
+          for selector in (if fmt == 0 then [0] else [1, 2, 3]) do
+            IO.println s!"ta_encode {hexBytes (selector :: units.toList)} {hexBytes encoding}"
+        if len != 0 || sample == 0 then
+          let missing := (List.range pdus.length).map fun j =>
+            (pdus.zipIdx.filter (fun p => p.2 != j)).map Prod.fst
+          let traces := [pdus] ++ (if pdus.length > 1 then [pdus.reverse] else []) ++ missing
+          for trace in traces.filter (! ·.isEmpty) do
+            let states := (List.range trace.length).flatMap fun i =>
+              match aliasRead (trace.take (i + 1)) with
+              | some (f, received) =>
+                if f == fmt && received == units.toList then [1, displayed.size] ++ displayed.toList else [255]
+              | none => [0]
+            -- A full last payload leaves no padding code unit to mask a code-point count.
+            let finding := trace.length == pdus.length && pdus.length < 4 && displayed.size < len &&
+              len == aliasCapacity fmt (pdus.length - 1)
+            let kind := if finding then "ta_push_finding" else "ta_push"
+            IO.println s!"{kind} {hexBytes trace.flatten} {hexBytes states}"
+  -- U+0000 within the advertised UTF-8 data is not padding, even with a required block still missing.
+  let nulUnits := [65, 0, 66, 67, 68, 69, 70]
+  let nulPdus := aliasLc 2 nulUnits
+  for trace in [nulPdus.take 1, nulPdus] do
+    let states := (List.range trace.length).flatMap fun i =>
+      match aliasRead (trace.take (i + 1)) with
+      | some (_, units) => [1, units.length] ++ units.map (fun u => if u == 0 then 63 else u)
+      | none => [0]
+    IO.println s!"ta_push_finding {hexBytes trace.flatten} {hexBytes states}"
+  -- All error codes, representable wire boundaries, the adjacent outside values, and signed random samples.
+  let gpsArgs := fun err lat lon =>
+    hexBytes ([err] ++ lcOctets 4 (lcSignedBits 32 lat) ++ lcOctets 4 (lcSignedBits 32 lon))
+  for err in List.range 8 do
+    for (lat, lon) in [(0, 0), (0, 1), (1, 0), (-1, -1), (-8388608, -16777216),
+        (8388607, 16777215), (-8388608, 16777215), (8388607, -16777216)] do
+      let pdu := gpsLc err lat lon
+      let (e, a, o) := gpsRead pdu
+      let args := gpsArgs e (gpsCoord 24 gpsLatSpan a) (gpsCoord 25 gpsSpan o)
+      IO.println s!"gps_encode {args} {hexBytes pdu}"
+      let kind := if lat == 0 && lon == 0 then "gps_decode_finding" else "gps_decode"
+      IO.println s!"{kind} {hexBytes pdu} 01{args}"
+    for (lat, lon) in [(-900000001, -1800000001), (899999894, 1799999894),
+        (900000000, 1800000000), (900000001, 1800000001),
+        (-2147483648, 2147483647), (2147483647, -2147483648), (54, -54), (53, -53)] do
+      let pdu := gpsLc err (gpsCode 24 gpsLatSpan lat) (gpsCode 25 gpsSpan lon)
+      IO.println s!"gps_encode {gpsArgs err lat lon} {hexBytes pdu}"
+  for i in List.range 512 do
+    let (m, s) := randBytes lcSeed 8
+    lcSeed := s
+    let lat : Int := (lcUInt (m.take 4) % 1800000001 : Nat) - 900000000
+    let lon : Int := (lcUInt (m.drop 4) % 3600000001 : Nat) - 1800000000
+    let err := i % 8
+    let pdu := gpsLc err (gpsCode 24 gpsLatSpan lat) (gpsCode 25 gpsSpan lon)
+    let (e, a, o) := gpsRead pdu
+    IO.println s!"gps_encode {gpsArgs err lat lon} {hexBytes pdu}"
+    IO.println s!"gps_decode {hexBytes pdu} 01{gpsArgs e (gpsCoord 24 gpsLatSpan a) (gpsCoord 25 gpsSpan o)}"
   for len in [10, 12] do
     for _ in [0:500] do
       let (m, s) := randBytes seed len

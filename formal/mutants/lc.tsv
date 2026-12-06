@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+lc-pack-dst-octet	core/dmr/call/dmr_lc.c	out[3] = (uint8_t)(lc->dst >> 16);	out[3] = (uint8_t)(lc->dst >> 8);
+lc-unpack-flco-mask	core/dmr/call/dmr_lc.c	lc->flco = in[0] & 0x3F;	lc->flco = in[0] & 0x3E;
+ta-encode-length-shift	core/dmr/call/dmr_lc.c	((len & 0x1F) << 1)	((len & 0x1F) << 2)
+ta-encode-bit-order	core/dmr/call/dmr_lc.c	(c >> (width - 1 - i)) & 1	(c >> i) & 1
+ta-push-block-offset	core/dmr/call/dmr_lc.c	int at = TA_HEADER_BITS + (b - 1) * TA_BLOCK_BITS;	int at = TA_HEADER_BITS + (b - 1) * (TA_BLOCK_BITS - 1);
+ta-push-surrogate-width	core/dmr/call/dmr_lc.c	units = 2;\t// surrogate pair	units = 1;\t// surrogate pair
+gps-encode-error-shift	core/dmr/call/dmr_lc.c	(g->err & 7u) << 1	(g->err & 7u) << 2
+gps-encode-clamp-min	core/dmr/call/dmr_lc.c	v = -max - 1;	v = -max;
+gps-decode-longitude-sign	core/dmr/call/dmr_lc.c	((uint32_t)(lc[2] & 1u) << 24)	((uint32_t)(lc[2] & 1u) << 23)
