@@ -1,0 +1,5 @@
+# BPTC(196,96), slot type, EMB
+bptc encode interleave x183	core/dmr/fec/dmrFec.c	return (k * 181) % BPTC_BITS;	return (k * 183) % BPTC_BITS;
+bptc R bits reversed	core/dmr/fec/dmrFec.c	m[k] = (rbits >> (3 - k)) & 1;	m[k] = (rbits >> k) & 1;
+emb PI as bit 1	core/dmr/fec/dmrFec.c	(pi ? 0x04 : 0)	(pi ? 0x02 : 0)
+slot type second half at 155	core/dmr/fec/dmrFec.c	#define SLOT_TYPE_SECOND\t156	#define SLOT_TYPE_SECOND\t155
