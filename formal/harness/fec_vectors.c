@@ -115,6 +115,64 @@ int main(void)
 			dmrFecSlotTypeEncode((uint8_t)(m >> 4), (uint8_t)(m & 15), burst);
 			phex(burst, 33);
 			printf("\n");
+		} else if (!strcmp(code, "lc_pack")) {
+			uint8_t d[10], pdu[9];
+			hexbytes(in, d);
+			dmr_lc_t lc = { .pf = d[0], .flco = d[1] ? DMR_FLCO_UNIT_VOICE : DMR_FLCO_GROUP_VOICE,
+				.fid = d[2], .svc = d[3],
+				.dst = (uint32_t)d[4] << 16 | (uint32_t)d[5] << 8 | d[6],
+				.src = (uint32_t)d[7] << 16 | (uint32_t)d[8] << 8 | d[9] };
+			dmr_lc_pack(&lc, pdu);
+			phex(pdu, sizeof pdu);
+			printf("\n");
+		} else if (!strcmp(code, "lc_unpack")) {
+			uint8_t pdu[9];
+			hexbytes(in, pdu);
+			dmr_lc_t lc = {0};
+			dmr_lc_unpack(pdu, &lc);
+			printf("%02x%02x%02x%02x%06x%06x\n",
+				lc.pf, lc.flco, lc.fid, lc.svc, (unsigned)lc.dst, (unsigned)lc.src);
+		} else if (!strcmp(code, "ta_encode")) {
+			uint8_t d[DMR_TA_TEXT_MAX + 2], pdus[DMR_TA_LC_MAX][DMR_LC_BYTES] = {{0}};
+			int n = hexbytes(in, d);
+			d[n] = 0;
+			int count = dmr_ta_encode((const char *)(d + 1), d[0], pdus);
+			printf("%02x", (unsigned)count);
+			for (int i = 0; i < count && i < DMR_TA_LC_MAX; i++)
+				phex(pdus[i], DMR_LC_BYTES);
+			printf("\n");
+		} else if (!strcmp(code, "ta_push") || (!strcmp(code, "ta_push_finding") && getenv("LC_FINDINGS"))) {
+			uint8_t d[DMR_TA_LC_MAX * DMR_LC_BYTES];
+			int n = hexbytes(in, d);
+			dmr_ta_t ta;
+			dmr_ta_reset(&ta);
+			for (int i = 0; i < n; i += DMR_LC_BYTES) {
+				dmr_ta_push(&ta, d + i);
+				printf("%02x", ta.complete);
+				if (ta.complete) {
+					size_t len = strlen(ta.text);
+					printf("%02x", (unsigned)len);
+					phex((const uint8_t *)ta.text, (int)len);
+				}
+			}
+			printf("\n");
+		} else if (!strcmp(code, "gps_encode")) {
+			unsigned err, lat, lon;
+			if (sscanf(in, "%2x%8x%8x", &err, &lat, &lon) != 3)
+				return 2;
+			dmr_gps_t g = { .err = (uint8_t)err, .lat = (int32_t)lat, .lon = (int32_t)lon };
+			uint8_t pdu[9];
+			dmr_gps_encode(&g, pdu);
+			phex(pdu, sizeof pdu);
+			printf("\n");
+		} else if (!strcmp(code, "gps_decode") || (!strcmp(code, "gps_decode_finding") && getenv("LC_FINDINGS"))) {
+			uint8_t pdu[9];
+			hexbytes(in, pdu);
+			dmr_gps_t g;
+			if (dmr_gps_decode(pdu, &g))
+				printf("01%02x%08x%08x\n", g.err, (unsigned)g.lat, (unsigned)g.lon);
+			else
+				printf("00\n");
 		} else if (!strcmp(code, "cachil"))
 			printf("%x\n", dmrCachInterleave((uint8_t)(m >> 17), (uint32_t)(m & 0x1FFFF)));
 		else if (!strcmp(code, "crc32")) {

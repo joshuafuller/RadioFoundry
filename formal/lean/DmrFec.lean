@@ -7,3 +7,4 @@ import DmrFec.Bptc
 import DmrFec.Fields
 import DmrFec.Crc
 import DmrFec.Trellis
+import DmrFec.Lc
