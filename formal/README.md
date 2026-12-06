@@ -317,3 +317,65 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-CnfRxClean -config CnfRxClean.cfg CnfRx
 ```
+
+## Channel access
+
+[ChanAccess.tla](tla/ChanAccess.tla) models a conventional mobile station on one selected slot. In
+[dmr_call.c](../core/dmr/call/dmr_call.c), it follows `rx_burst`/`cc_other`, `voice_channel_busy` and
+`tx_access`, `tx_start_voice`/`rx_end`, shared voice/data admission, and
+`tx_poll`/`tx_fill`/`tx_tail_hold`/`tx_finished`. In
+[dmrDataService.c](../core/dmr/dmrDataService.c), it follows `canTransmit`, `dmrDataServiceIsBusy`,
+`queueTx`, `ipTick`, and the listen-before-talk check in `dmrDataServiceTick`. The 180 ms voice
+access wait is a positive `access_wait_ms` test setting, not an ETSI timer value.
+
+TS 102 361-1 §§5.2.1.6 and 5.2.2.2.5–6 (Figures 5.34–35) distinguish own-color-code, all-activity,
+and impolite access and specify denial or queueing. Configured impolite voice is legal and is not a
+timeout exception. The model tests other traffic, not the same-call participation exception. Selecting
+`IMPOLITE` at the modem after software has qualified a channel is not by itself a policy violation.
+TS 102 361-3 §§5.3.0, 5.3.2 (Figure 5.4), and 5.4.0 require polite source IP access, a data qualification
+limit, and impolite repeater-mode link responses. TS 102 361-2 §6.1 starts `T_TO` at PTT, permits
+voice to finish the current superframe and one additional burst, and requires a release and fresh press
+after voice timeout. Annex A permits a zero (disabled) timer.
+
+| Config | TLC result |
+|---|---|
+| `ChanAccess.cfg` | `PoliteVoice` fails. Same-CC packet on our repeater slot, no open voice call, PTT goes from access to TX. |
+| `ChanAccessIp.cfg` | `IpAtLimit` fails. The request becomes a pending list at 8 s and is still pending at 11 s. |
+| `ChanAccessTotTail.cfg` | `VoiceAtTot` fails. Release one slot opportunity before timeout, tail holds, voice takes the last permissible (terminator) opportunity. |
+| `ChanAccessTotPermit.cfg` | `VoiceAtTot` fails. A 360 ms permit hold shifts the timeout, so voice takes the last permissible opportunity. |
+| `ChanAccessReply.cfg` | `RepeaterReplyImpolite` fails. A solicited link ACK is still pending after the service poll because the last data activity has not aged out. |
+| `ChanAccessCcFixed.cfg` | Pass, 1,410 distinct states. Include qualified same-CC data in voice admission. |
+| `ChanAccessIpFixed.cfg` | Pass, 22 distinct states. Keep one IP deadline across both queues. |
+| `ChanAccessTotTailFixed.cfg` | Pass, 252 distinct states. Enforce the timeout even once release has requested a normal stop. |
+| `ChanAccessTotPermitFixed.cfg` | Pass, 253 distinct states. Count from PTT. Both timeout variants model an immediate abort at expiry. |
+| `ChanAccessReplyFixed.cfg` | Pass, 3 distinct states. Skip RF qualification for solicited repeater link ACKs, while still requiring permission and a free local TX slot. |
+| `ChanAccessControl.cfg` | Pass, 2,715 distinct states. Stock, no losses. Known voice activity of either CC and an idle channel, all three voice policies, bounded access with a busy result, and local voice/data exclusion. |
+| `ChanAccessTotControl.cfg` | Pass, 259 distinct states. Stock, no losses. Immediate key-up with PTT held through timeout and denial until release and a fresh press. |
+| `ChanAccessBreak.cfg` | Known-answer failure. Bypass voice listen-before-talk while polite to all. `PoliteVoice` fails on a different-CC call. |
+
+The temporary `dmrCallTest` probes put a valid eight-burst packet header (CC 1, TS 1) on the simulated
+repeater's busy slot. The data gate said busy, but polite-to-own-CC PTT started voice and sent a header.
+With a 15 s timeout, the held-PTT control sent its terminator at 15,320 ms from PTT, the last permitted
+opportunity in that replay. A release 60 ms before expiry with a 420 ms source tail sent six extra voice
+bursts and terminated at 15,680 ms without reporting timeout. A 360 ms talk-permit hold also sent six
+extra voice bursts and terminated at 15,680 ms. It reported timeout and denied held PTT until release.
+
+The temporary `dmrDataServiceTest` probes used the real service with a simulated transmit host. An older
+pending list blocked an unconfirmed IP request from becoming a list until 8,020 ms. The new request was
+still pending at 10 s and was handed off successfully at 12 s when the channel cleared. A real confirmed
+RX packet queued a valid link ACK on a repeater channel. The ACK was still pending at the first (10 ms)
+poll and handed off only after the simulated 180 ms activity hold cleared. That establishes the RF check
+at the service boundary, not a missed response window on a particular repeater.
+
+The model starts from qualified DMR activity, can lose one later burst of the same over, and does not
+model RSSI, modem RF admission, repeater activation, or delayed observations. Successful data TX is a
+progressing autonomous list of up to 64 bursts (3.84 s). This fits under the modeled 15 s setting but
+does not establish an immediate data cutoff under `T_TO`: the C uses a separate list watchdog, and this
+model does not cover data stalls or a PTT-triggered data transmission. The model switches are not
+firmware fixes. No hardware or interoperability tests were run.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-ChanAccessControl -config ChanAccessControl.cfg ChanAccess
+```
