@@ -282,3 +282,55 @@ cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-CallRxControl -config CallRxControl.cfg CallRx
 ```
+
+## Call transmit
+
+[CallTx.tla](tla/CallTx.tla) models the conventional MS transmit path in
+[dmr_call.c](../core/dmr/call/dmr_call.c). It follows `tx_start_voice` and its modem `tx_begin`,
+`tx_fill`, `tx_put`, `tx_superframe_lc`, `tx_ptt_released`, `tx_tail_hold`, `tx_poll`, `tx_terminate`,
+`tx_deny`, and `tx_finished`. The core normally queues up to four bursts ahead. The modem drains the FIFO
+at one burst per 60 ms on the selected slot. [TxEmbLc.tla](tla/TxEmbLc.tla) covers the separate embedded LC handoff.
+
+TS 102 361-1 §§5.1.2.1–5.1.2.3 and 7.1.3.0 specify the header, A–F voice sequence (voice sync only on A),
+B–E embedded fragments, and data sync after F. TS 102 361-2 §§5.2.1.1, 5.2.1.3.3.6 and 5.2.2.1 specify the
+group and individual voice LC and termination. The firmware sends three headers and one terminator when the
+modem can drain. A voice-channel-user LC must match the call's header, including after a quick rekey. Alias
+and GPS are separate PDUs in B–E, not call addressing, and occupy at most one in two superframes (§§5.4.1–5.4.3).
+The source may hold dekey for up to three superframes. For TOT, §6.1 permits an immediate stop or a stop by
+the end of the current on-air superframe plus one burst; the firmware chooses to send a terminator.
+
+| Config | TLC result |
+|---|---|
+| `CallTx.cfg` | `TermAfterF` fails. A repeater drop queues a terminator behind the partial superframe already in the FIFO. |
+| `CallTxTotTail.cfg` | `TailBound` fails. After PTT release, expiry leaves `tot_hit` clear and a busy source starts another superframe. |
+| `CallTxTotAhead.cfg` | `TotAirBound` fails. With PTT held, the next A is already queued when TOT expires, so a new A–F goes out. |
+| `CallTxRotation.cfg` | `InbandRate` fails. `tx_sf` saturates at 255 and successive superframes carry the same inband PDU. |
+| `CallTxDropFixed.cfg` | Pass, 160 distinct states. Finish through F before terminating on repeater drop. |
+| `CallTxTotTailFixed.cfg` | Pass, 49 distinct states. Latch TOT even when PTT release already requested a stop. |
+| `CallTxTotAheadFixed.cfg` | Pass, 1,011 distinct states. Keep queued voice only through the current on-air F at expiry. |
+| `CallTxRotationFixed.cfg` | Pass, 3,108 distinct states. Wrap the counter at twice the inband rotation length. |
+| `CallTxControl.cfg` | Pass, 5,581 distinct states. No losses, with dekey, tails, a starved source, and quick rekey. |
+| `CallTxTot.cfg` | Pass, 48 distinct states. Held PTT, expiry after B with no next A in the FIFO. |
+| `CallTxStall.cfg` | Pass, 116 distinct states. A hard modem stall aborts without a terminator. |
+| `CallTxStaleLc.cfg` | Known answer. Skip the embedded LC reset on rekey. `SameCallLc` fails on the new over's B. |
+
+Temporary `dmrCallTest` probes ran the unmodified C call stack with the simulated modem. For the drop, a primed
+source kept the FIFO full and the repeater went quiet just after the first A while local slot timing continued.
+The matching terminator followed B of the second superframe, after eight voice bursts. With a busy source
+and PTT released just before the 1 s TOT, three
+new As went out after expiry and the terminator started at 2,360 ms. With PTT held, a primed source kept the FIFO
+full as the 30 s TOT expired between E (29,960 ms) and F (30,020 ms). The next A started at 30,080 ms, the slot
+due for the terminator, and the terminator started at 30,440 ms. With a two-PDU alias, GPS enabled, and a 180 s
+TOT, the decoded embedded FLCOs at superframes 255–258 were `00 05 05 05` instead of returning to voice at 257.
+On quick rekey to a private target, its headers, B–E and terminator agreed.
+
+The fixed variants change only the model. Trimming the FIFO is a model for the required behavior, not a claim that
+the current modem interface can retract queued bursts. A hard mid-over stall is the documented watchdog abort, not
+a graceful end. The C probe recorded one abort and zero terminators. This model does not cover access or wake-up,
+PI or RC signaling, or chip and RF behavior.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-CallTxControl -config CallTxControl.cfg CallTx
+```
