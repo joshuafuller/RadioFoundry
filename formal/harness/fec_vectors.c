@@ -73,6 +73,14 @@ int main(void)
 			uint32_t rows[4];
 			dmrShortLcEncode((uint32_t)m, rows);
 			printf("%x-%x-%x-%x\n", rows[0], rows[1], rows[2], rows[3]);
+		} else if (!strcmp(code, "bptc")) {
+			uint8_t d[16], burst[33];
+			char rh[2] = {in[0], 0};
+			hexbytes(in + 1, d);
+			memset(burst, 0, sizeof burst);
+			dmrFecBptcEncodeR(d, (uint8_t)strtoul(rh, NULL, 16), burst);
+			phex(burst, 33);
+			printf("\n");
 		} else if (!strcmp(code, "cachil"))
 			printf("%x\n", dmrCachInterleave((uint8_t)(m >> 17), (uint32_t)(m & 0x1FFFF)));
 		else

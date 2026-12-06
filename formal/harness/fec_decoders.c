@@ -149,6 +149,41 @@ int main(void)
 			FAIL("emblc: a matrix with a wrong checksum was accepted\n");
 	}
 	printf("emblc: %ld checks, %ld failures so far\n", checks, fails);
+	// BPTC(196,96): distance 9 (3 x 3), so every pattern of up to 2 errors decodes to the payload sent. Weights 3 and 4
+	// are counted only: a row-then-column decoder needn't reach the product code's distance
+	{
+		static const int info[2][2] = {{0, 98}, {166, 98}};
+		long w34 = 0, w34wrong = 0;
+		for (int t = 0; t < 60; t++) {
+			uint8_t pay[12], burst[33], rx[33], out[12];
+			int pos[196], np = 0;
+			for (int i = 0; i < 12; i++) pay[i] = rnd8();
+			memset(burst, 0, sizeof burst);
+			dmrFecBptcEncode(pay, burst);
+			for (int h = 0; h < 2; h++) for (int i = 0; i < info[h][1]; i++) pos[np++] = info[h][0] + i;
+			for (int a = -1; a < 196; a++)
+				for (int b = a; b < 196; b++) {
+					if (a < 0 && b >= 0) break;
+					memcpy(rx, burst, 33);
+					if (a >= 0) rx[pos[a] >> 3] ^= (uint8_t)(0x80 >> (pos[a] & 7));
+					if (b > a) rx[pos[b] >> 3] ^= (uint8_t)(0x80 >> (pos[b] & 7));
+					int r = dmrFecBptcDecode(rx, out);
+					checks++;
+					if (r < 0 || memcmp(out, pay, 12))
+						FAIL("bptc errors at %d,%d: returned %d, payload %s\n", a, b, r, r < 0 ? "-" : "wrong");
+				}
+			for (int k = 0; k < 2000; k++) {
+				int w = 3 + (k & 1);
+				memcpy(rx, burst, 33);
+				for (int e = 0; e < w; e++) { int p = pos[(rnd8() << 8 | rnd8()) % 196]; rx[p >> 3] ^= (uint8_t)(0x80 >> (p & 7)); }
+				int r = dmrFecBptcDecode(rx, out);
+				w34++;
+				if (r >= 0 && memcmp(out, pay, 12)) w34wrong++;
+			}
+		}
+		printf("bptc: %ld checks, %ld failures so far; 3-4 errors: %ld tried, %ld decoded to a wrong payload\n", checks, fails,
+		       w34, w34wrong);
+	}
 	printf("%s: %ld checks, %ld failures\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }
