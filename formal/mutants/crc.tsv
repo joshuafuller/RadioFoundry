@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+CRC-32 nonzero initial remainder	core/dmr/dmrData.c	uint32_t crc = 0;	uint32_t crc = 0xFFFFFFFFu;
+CRC-32 octets in input order	core/dmr/dmrData.c	int idx = i ^ 1;	int idx = i;
+CRC-32 drops odd final octet	core/dmr/dmrData.c	int paddedLength = (length + 1) & ~1;	int paddedLength = length & ~1;
+CRC-9 wrong polynomial	core/dmr/dmrData.c	crc ^= 0x059;	crc ^= 0x05D;
+CRC-9 skips last serial bit	core/dmr/dmrData.c	i < (length * 8) + 7;	i < (length * 8) + 6;
+CRC-9 omits inversion	core/dmr/dmrData.c	return crc ^ 0x1FF;	return crc;
+CRC-9 wrong Rate 1/2 mask	core/dmr/dmrData.h	#define DMR_CRC9_MASK_RATE_12\t\t0x0F0	#define DMR_CRC9_MASK_RATE_12\t\t0x0F1
+RC wrong mask	core/dmr/fec/dmrFec.c	#define RC_CRC_MASK\t0x7Au	#define RC_CRC_MASK\t0x7Bu
+RC decoder ignores CRC bit 0	core/dmr/fec/dmrFec.c	((info & 0x7FFu) == dmrFecRcInfo(command))	(((info ^ dmrFecRcInfo(command)) & 0x7FEu) == 0)

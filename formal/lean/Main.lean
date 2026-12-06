@@ -77,6 +77,24 @@ def main : IO Unit := do
         IO.println s!"emb {hex (cc * 8 + (if p then 4 else 0) + l)} {hex (embPdu cc p l)}"
     for dt in List.range 16 do
       IO.println s!"slottype {hex (cc * 16 + dt)} {hexBytes ((List.range 33).map fun i => bitsToNat (((slotTypeBurst cc dt).drop (8 * i)).take 8))}"
+  -- Message CRC over complete words, including a test pad on odd lengths; raw and rate-masked block CRCs.
+  for len in [1:41] do
+    let (m, s) := randBytes seed len
+    seed := s
+    for data in [List.replicate len 0, List.range len |>.map (· + 1), m] do
+      IO.println s!"crc32 {hexBytes data} {hex (messageCrc32 data)}"
+  for (len, mask) in crc9Rates do
+    for serial in List.range 128 do
+      let (data, s) := randBytes seed len
+      seed := s
+      let input := hexBytes (serial :: data)
+      let check := blockCrc9 data serial
+      IO.println s!"crc9 {input} {hex check}"
+      IO.println s!"crc9_masked {input} {hex (check ^^^ mask)}"
+  for command in List.range 16 do
+    IO.println s!"rc_info {hex command} {hex (rcInfo command)}"
+  for info in List.range 2048 do
+    IO.println s!"rc_info_decode {hex info} {rcInfoDecode info}"
   for len in [10, 12] do
     for _ in [0:500] do
       let (m, s) := randBytes seed len

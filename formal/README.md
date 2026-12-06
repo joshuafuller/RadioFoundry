@@ -143,3 +143,22 @@ fault is outside this model. The best remaining suspect is the same tear one lev
 
 A bench test can settle it. Send long overs with an alias set, capture with the SDR, and look for LCs that are
 neither the voice LC nor an alias LC at the alias-to-voice switches.
+
+## CRC-9, CRC-32, RC CRC
+
+`DmrFec/Crc.lean` adds these ETSI TS 102 361-1 V2.7.1 comparisons.
+
+| Clause | Vectors | What is checked |
+|---|---:|---|
+| B.3.9 | 120 | `dmrDataCRC32`, three inputs at each length from 1 to 40 octets |
+| B.3.10, B.3.12 table B.21 | 384 raw, 384 masked | `dmrDataCRC9` at every serial number for each of the 10-, 16-, and 22-octet block sizes |
+| B.3.13, B.3.12 table B.21, B.2.2.2 | 16 encode, 2,048 decode | Every command through `dmrFecRcInfo` and every 11-bit word through `dmrFecRcInfoDecode` |
+
+CRC-32 fills each word high octet first and feeds the division low octet first (figures B.8AA and B.8B). Odd test
+inputs complete the last word with a zero in its low octet. The comparison is of the polynomial remainder, before
+the message CRC is serialized. The CRC-9 harness XORs with the firmware's rate mask constants. It does not exercise
+packet assembly. The RC comparison stops at the 11-bit information word, before Hamming coding and interleaving.
+
+The Lean proof checks that undoing the CRC-9 inversion makes the codeword divisible by the generator for every
+nine-bit message. No differences were found in the vectors. Flipping bit 0 of the Lean RC mask made 48 vectors
+disagree. `formal/mutate.sh formal/mutants/crc.tsv` killed all nine C mutants.

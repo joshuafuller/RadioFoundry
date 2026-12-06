@@ -10,7 +10,7 @@ PATH=$HOME/.elan/bin:$PATH
 (cd formal/lean && lake build -q dmrfec >/dev/null && lake exe dmrfec) > "$OUT/lean.txt"
 grep -v ' unsupported$' "$OUT/lean.txt" > /dev/null
 cc -std=c11 -O1 -Icore -Ihal -Iinclude -I. -o "$OUT/fec_vectors" formal/harness/fec_vectors.c \
-	core/dmr/fec/dmrFec.c core/dmr/fec/dmrCach.c core/dmr/call/dmr_lc.c ${EXTRA_SRC:-} 2> "$OUT/cc.log" || { cat "$OUT/cc.log"; exit 2; }
+	core/dmr/fec/dmrFec.c core/dmr/fec/dmrCach.c core/dmr/call/dmr_lc.c ${EXTRA_SRC:-core/dmr/dmrData.c} 2> "$OUT/cc.log" || { cat "$OUT/cc.log"; exit 2; }
 "$OUT/fec_vectors" < "$OUT/lean.txt" > "$OUT/c.txt"
 grep -v ' unsupported$' "$OUT/c.txt" | awk '{print $1}' | sort | uniq -c > "$OUT/coverage.txt"
 # Every SYNC pattern of table 9.2 must appear in the C (the burst builders keep their own copies)
