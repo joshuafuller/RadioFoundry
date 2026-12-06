@@ -3,6 +3,8 @@
 CRC-32 nonzero initial remainder	core/dmr/dmrData.c	uint32_t crc = 0;	uint32_t crc = 0xFFFFFFFFu;
 CRC-32 octets in input order	core/dmr/dmrData.c	int idx = i ^ 1;	int idx = i;
 CRC-32 drops odd final octet	core/dmr/dmrData.c	int paddedLength = (length + 1) & ~1;	int paddedLength = length & ~1;
+CRC-32 unconfirmed trailer octets reversed	core/dmr/dmrData.c	// Least significant CRC octet first (figure B.8C)	crc = __builtin_bswap32(crc);
+CRC-32 response trailer starts with high octet	core/dmr/dmrData.c	buf[8] = crc & 0xFF;	buf[8] = crc >> 24;
 CRC-9 wrong polynomial	core/dmr/dmrData.c	crc ^= 0x059;	crc ^= 0x05D;
 CRC-9 skips last serial bit	core/dmr/dmrData.c	i < (length * 8) + 7;	i < (length * 8) + 6;
 CRC-9 omits inversion	core/dmr/dmrData.c	return crc ^ 0x1FF;	return crc;

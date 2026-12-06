@@ -46,9 +46,75 @@ static void phex(const uint8_t *b, int n)
 		printf("%02x", b[i]);
 }
 
+static void unpack_dibits(const uint8_t packed[25], uint8_t dibits[98])
+{
+	for (int i = 0; i < 98; i++)
+		dibits[i] = (packed[i / 4] >> (6 - 2 * (i % 4))) & 3;
+}
+
+static void dibit_frame(const uint8_t dibits[98], uint8_t frame[33])
+{
+	// Figure 6.5 places 98 info bits on either side of the 68 center bits.
+	for (int i = 0; i < 98; i++) {
+		int b = (i < 49 ? 2 * i : 2 * i + 68);
+		frame[b / 8] |= dibits[i] << (6 - b % 8);
+	}
+}
+
+static bool decode_both(const uint8_t dibits[98], uint8_t decoded[18], int *metric)
+{
+	uint8_t tribits[48], frame[33] = {0}, recoded[98];
+	dmrBurst_t burst = {0};
+	*metric = fec_trellis_decode(FEC_TRELLIS_3_4, dibits, tribits);
+	for (int b = 0; b < 144; b++)
+		decoded[b / 8] |= ((tribits[b / 3] >> (2 - b % 3)) & 1) << (7 - b % 8);
+	dibit_frame(dibits, frame);
+	if (!dmrDataFrameToBurst(DMR_TYPE_RATE_3_4, frame, &burst) || burst.length != 18 ||
+	    memcmp(burst.payload, decoded, 18)) {
+		printf("copy-disagreement-");
+		phex(decoded, 18);
+		putchar('-');
+		phex(burst.payload, 18);
+		return false;
+	}
+	// A returned metric must describe the actual traceback, not just the final state score.
+	fec_trellis_encode(FEC_TRELLIS_3_4, tribits, recoded);
+	int distance = 0;
+	for (int i = 0; i < 98; i++) {
+		unsigned diff = recoded[i] ^ dibits[i];
+		distance += (diff >> 1) + (diff & 1);
+	}
+	return distance == *metric;
+}
+
+struct trellis_stats { unsigned total, wrong, detectable_wrong; };
+
+static void record_decode(struct trellis_stats *stats, const uint8_t dibits[98],
+			  const uint8_t original[18], const uint8_t decoded[18], int metric)
+{
+	++stats->total;
+	if (!memcmp(original, decoded, 18))
+		return;
+	if (!stats->wrong) {
+		fprintf(stderr, "wrong decode (metric %d): received ", metric);
+		for (int i = 0; i < 98; i += 2)
+			fprintf(stderr, "%x", 4 * dibits[i] + dibits[i + 1]);
+		fprintf(stderr, "0 sent ");
+		for (int i = 0; i < 18; i++)
+			fprintf(stderr, "%02x", original[i]);
+		fprintf(stderr, " decoded ");
+		for (int i = 0; i < 18; i++)
+			fprintf(stderr, "%02x", decoded[i]);
+		fputc('\n', stderr);
+	}
+	++stats->wrong;
+	stats->detectable_wrong += metric > 0;
+}
+
 int main(void)
 {
 	char code[32], in[128], exp[128];
+	struct trellis_stats stats[4] = {0};
 	while (scanf("%31s %127s %127s", code, in, exp) == 3) {
 		unsigned long m = strtoul(in, NULL, 16);
 		printf("%s %s ", code, in);
@@ -179,6 +245,32 @@ int main(void)
 			uint8_t d[64];
 			int n = hexbytes(in, d);
 			printf("%lx\n", (unsigned long)dmrDataCRC32(d, n));
+		} else if (!strncmp(code, "crc32_", 6)) {
+			const uint8_t rates[] = {DMR_TYPE_RATE_1_2, DMR_TYPE_RATE_3_4, DMR_TYPE_RATE_1};
+			uint8_t d[64];
+			int n = hexbytes(in, d), count;
+			dmrBurst_t bursts[5];
+			uint8_t rate = DMR_TYPE_RATE_1_2;
+			if (!strcmp(code, "crc32_response")) {
+				count = dmrDataBuildResponse(DMR_SAP_IP, 1, 2, DMR_RESPONSE_SACK(0), d, bursts);
+			} else if (!strcmp(code, "crc32_text")) {
+				d[n] = 0;
+				count = dmrDataBuildEtsiText(false, 1, 2, (const char *)d, false, 0, bursts, 5);
+			} else {
+				rate = rates[d[0]];
+				if (!strcmp(code, "crc32_confirmed"))
+					count = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, d + 1, n - 1, rate, 0, true, 0, 0, bursts, 5);
+				else
+					count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2,
+								   d + 1, n - 1, rate, 0, bursts, 5);
+			}
+			if (count < 2 || count > 5 || bursts[count - 1].dataType != rate ||
+			    bursts[count - 1].length > sizeof bursts[0].payload) {
+				puts("bad-packet");
+			} else {
+				phex(bursts[count - 1].payload, bursts[count - 1].length);
+				putchar('\n');
+			}
 		} else if (!strcmp(code, "crc9") || !strcmp(code, "crc9_masked")) {
 			uint8_t d[64];
 			int n = hexbytes(in, d) - 1;
@@ -215,57 +307,60 @@ int main(void)
 		}
 		phex(packed, sizeof packed);
 		putchar('\n');
+	} else if (!strcmp(code, "trellis34_packet_rx")) {
+		uint8_t packed[25], dibits[98], frame[33] = {0}, data[14] = {0};
+		dmrBurst_t bursts[2];
+		hexbytes(in, packed);
+		unpack_dibits(packed, dibits);
+		dibit_frame(dibits, frame);
+		dmrDataRxReset();
+		if (dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2, data, sizeof data,
+				       DMR_TYPE_RATE_3_4, 0, bursts, 2) != 2 ||
+		    dmrDataRxBurst(bursts) != DMR_DATA_RX_NONE ||
+		    !dmrDataFrameToBurst(DMR_TYPE_RATE_3_4, frame, &bursts[1])) {
+			puts("bad-packet");
+			continue;
+		}
+		dmrDataRxResult_t result = dmrDataRxBurst(&bursts[1]);
+		puts(result == DMR_DATA_RX_PACKET ? "1" : result == DMR_DATA_RX_ERROR ? "0" : "unexpected-result");
 	} else if (!strcmp(code, "trellis34_dec") || !strcmp(code, "trellis34_single") ||
-		   !strcmp(code, "trellis34_single_finding") || !strcmp(code, "trellis34_err2") ||
-		   !strcmp(code, "trellis34_err3")) {
+		   !strcmp(code, "trellis34_err2") || !strcmp(code, "trellis34_err3")) {
 		bool clean = !strcmp(code, "trellis34_dec");
 		bool single = !strcmp(code, "trellis34_single");
-		bool finding = !strcmp(code, "trellis34_single_finding");
-		uint8_t packed[25], expected[18], dibits[98];
+		uint8_t packed[43], original[18], dibits[98];
 		hexbytes(in, packed);
-		hexbytes(exp, expected);
-		for (int i = 0; i < 98; i++) dibits[i] = (packed[i / 4] >> (6 - 2 * (i % 4))) & 3;
-		int misses = 0, frame_misses = 0;
-		// A dibit substitution either flips one of its two bits or flips both.
-		for (int i = 0; i < (single ? 196 : finding ? 98 : 1); i++) {
-			int pos = single ? i / 2 : i;
-			int mask = single ? 1 << (i % 2) : finding ? 3 : 0;
-			uint8_t tribits[48], decoded[18] = {0}, frame[33] = {0};
-			dmrBurst_t burst;
+		unpack_dibits(packed, dibits);
+		if (clean || single)
+			hexbytes(exp, original);
+		else
+			memcpy(original, packed + 25, sizeof original);
+		for (int i = 0; i < (single ? 294 : 1); i++) {
+			int pos = i / 3, mask = single ? 1 + i % 3 : 0, metric;
+			uint8_t decoded[18] = {0};
 			dibits[pos] ^= mask;
-			int metric = fec_trellis_decode(FEC_TRELLIS_3_4, dibits, tribits);
-			for (int b = 0; b < 144; b++)
-				decoded[b / 8] |= ((tribits[b / 3] >> (2 - b % 3)) & 1) << (7 - b % 8);
-			for (int b = 0; b < 196; b++) {
-				int p = b < 98 ? b : b + 68;
-				frame[p / 8] |= ((dibits[b / 2] >> (1 - b % 2)) & 1) << (7 - p % 8);
-			}
-			dibits[pos] ^= mask;
-			bool bad = memcmp(decoded, expected, sizeof expected) || (clean && metric != 0);
-			bool frame_bad = !dmrDataFrameToBurst(DMR_TYPE_RATE_3_4, frame, &burst) ||
-				burst.length != 18 || memcmp(burst.payload, expected, sizeof expected);
-			if ((clean || single) && (bad || frame_bad)) {
-				printf("mismatch-%d-", i);
-				phex(bad ? decoded : burst.payload, sizeof expected);
+			if (!decode_both(dibits, decoded, &metric) ||
+			    (clean && (metric || memcmp(decoded, original, sizeof original))) ||
+			    (single && (metric < 1 || metric > (mask == 3 ? 2 : 1) ||
+				       (mask != 3 && memcmp(decoded, original, sizeof original))))) {
+				printf("-dibit-%d-xor-%d-metric-%d-", pos, mask, metric);
 				break;
 			}
-			if (finding && !misses && !frame_misses && (bad || frame_bad)) {
-				printf("dibit-%d-", pos);
-				phex(bad ? decoded : burst.payload, sizeof expected);
-				putchar(' ');
+			if (!clean) {
+				int kind = single ? (mask == 3) : (!strcmp(code, "trellis34_err2") ? 2 : 3);
+				record_decode(&stats[kind], dibits, original, decoded, metric);
 			}
-			misses += bad;
-			frame_misses += frame_bad;
+			dibits[pos] ^= mask;
+			if (!(clean || single))
+				printf("%x", metric);
 		}
-		if (clean || single) {
-			// If a mismatch was printed, appending the expected value still leaves a failing diff.
-			puts(exp);
-		} else {
-			// run_fec.sh excludes the reported samples and known failing contract from its gating diff.
-			printf("%d %d unsupported\n", misses, frame_misses);
-		}
+		puts((clean || single) ? exp : "");
 	} else
 			printf("unsupported\n");
 	}
+	const char *kinds[] = {"1 bit", "2 bits in 1 dibit", "2 dibits", "3 dibits"};
+	for (int i = 0; i < 4; i++)
+		fprintf(stderr, "trellis %s: %u correct / %u, %u wrong with nonzero metric, %u wrong at metric zero\n",
+			kinds[i], stats[i].total - stats[i].wrong, stats[i].total, stats[i].detectable_wrong,
+			stats[i].wrong - stats[i].detectable_wrong);
 	return 0;
 }

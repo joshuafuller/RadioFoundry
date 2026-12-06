@@ -83,6 +83,25 @@ def main : IO Unit := do
     seed := s
     for data in [List.replicate len 0, List.range len |>.map (· + 1), m] do
       IO.println s!"crc32 {hexBytes data} {hex (messageCrc32 data)}"
+  let mut packetSeed := 1
+  for ((width, mask), rate) in crc9Rates.zipIdx do
+    for confirmed in [false, true] do
+      let w := if confirmed then width else width + 2
+      for len in [1:2 * w + 2] do
+        let (m, s) := randBytes packetSeed len
+        packetSeed := s
+        let data := if len == 1 then [1] else m
+        let tail := lastDataBlock data w (if confirmed then some mask else none)
+        let kind := if confirmed then "confirmed" else "unconfirmed"
+        IO.println s!"crc32_{kind} {hexBytes (rate :: data)} {hexBytes tail}"
+  for i in List.range 16 do
+    let (m, s) := randBytes packetSeed 8
+    packetSeed := s
+    let flags := if i == 0 then 0xfe :: List.replicate 7 0xff else m
+    IO.println s!"crc32_response {hexBytes flags} {hexBytes (flags ++ messageCrcOctets (messageCrc32 flags))}"
+  for len in [1:26] do
+    let data := (List.range len).map (65 + ·)
+    IO.println s!"crc32_text {hexBytes data} {hexBytes (lastDataBlock data 12 none)}"
   for (len, mask) in crc9Rates do
     for serial in List.range 128 do
       let (data, s) := randBytes seed len
@@ -113,7 +132,9 @@ def main : IO Unit := do
     IO.println s!"trellis34_dec {packed} {hexBytes m}"
     IO.println s!"trellis34_frame {hexBytes m} {packed}"
     IO.println s!"trellis34_single {packed} {hexBytes m}"
-    IO.println s!"trellis34_single_finding {packed} {hexBytes m}"
+    if i == 0 then
+      IO.println s!"trellis34_packet_rx {packed} 1"
+      IO.println s!"trellis34_packet_rx {packDibits (d.toArray.set! 0 3).toList} 0"
     for n in [2, 3] do
       for _ in List.range 20 do
         let mut corrupted := d.toArray
@@ -125,7 +146,7 @@ def main : IO Unit := do
           let j := available[(256 * rnd[0]! + rnd[1]!) % available.length]!
           positions := j :: positions
           corrupted := corrupted.modify j fun old => old ^^^ (1 + rnd[2]! % 3)
-        IO.println s!"trellis34_err{n} {packDibits corrupted.toList} {hexBytes m}"
+        IO.println s!"trellis34_err{n} {packDibits corrupted.toList}{hexBytes m} {hex (trellisDistance corrupted)}"
   -- Full LC pack arguments: PF, call type selector (0 group, 1 unit), FID, options, destination, source.
   let mut lcSeed := seed
   for group in [true, false] do
