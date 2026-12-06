@@ -24,3 +24,34 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | |
 
 Order now: 9 (receive side), 11, 12, 14, 13. The bit-exact items found no encoder faults; the findings came from the stateful items, so those go first.
+
+## What the firmware implements, by clause (audit 2026-12-06)
+
+Found by symbol and clause-reference search in core/ and drivers/, not by running each feature. "Proved" means a Lean
+diff or TLA+ model with mutants or a known-answer config.
+
+| Spec clause | Implemented | Proved |
+|---|---|---|
+| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | mostly (gaps: RC BPTC, CRC-32 on-air octet order, trellis decoder under errors) |
+| 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
+| 361-1 7.1 LC structure | yes | yes |
+| 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | no |
+| 361-1 7.3 / D.2 idle message | not found | - |
+| 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | no |
+| 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info only |
+| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values only |
+| 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | no |
+| 361-2 5.2 group and individual voice, late entry | yes | receive: lane running; transmit: #898 handoff only |
+| 361-2 5.3 call alert, radio check | yes (dmrDataService) | no |
+| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | no |
+| 361-2 5.3 remote monitor | not found | - |
+| 361-2 5.4 talker alias, GPS | yes | yes (one finding) |
+| 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | no |
+| 361-2 6.2 wide area timing | not found | - |
+| 361-2 6.3 RC transmitter interrupt (cease) | yes | no |
+| 361-3 5.3 unconfirmed data | yes | no |
+| 361-3 5.4 confirmed data | yes | sender N(S) (finding); receive: lane running |
+| 361-3 5.6 UDP/IPv4 header compression | yes | no |
+| 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | no |
+| 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
+| 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | no |
