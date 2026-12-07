@@ -498,6 +498,37 @@ the current modem interface can retract queued bursts. A hard mid-over stall is 
 a graceful end. The C probe recorded one abort and zero terminators. This model does not cover access or wake-up,
 PI or RC signaling, or chip and RF behavior.
 
+### Transmit late-entry LC
+
+`CallTxLateEntryControl.cfg` follows the stock `dmr_call` transmit sequence through the GPS LC and the following
+voice-LC superframe. The three voice headers and the terminator carry the call's group or individual
+voice-channel-user LC. Each superframe uses
+LCSS single with no LC in A, first/continuation/continuation/last for one complete LC in B-E, and single with no LC
+in F (TS 102 361-1 §7.1.3). The embedded sequence is voice LC, alias header, voice LC, alias block 1, voice LC,
+GPS, voice LC. Thus the alias/GPS rotation returns to the voice LC after every inband PDU and a receiver joining
+late gets the call addressing in the next superframe (TS 102 361-2 §§5.2 and 5.4).
+
+| Invariant | Check |
+|---|---|
+| `VoiceHeaderLc` | Every voice header carries the call's voice-channel-user LC. |
+| `EmbeddedLcLayout` | A-F use the required LCSS sequence, one unchanged LC spans B-E, and A/F carry no LC. |
+| `LateEntryVoiceReturn` | Every even-numbered superframe returns to the voice LC. |
+| `LateEntryInbandRotation` | Odd-numbered superframes rotate through alias header, alias block 1, and GPS. |
+| `TerminatorVoiceLc` | The terminator carries the same voice-channel-user LC. |
+
+| Config | TLC result |
+|---|---|
+| `CallTxLateEntryControl.cfg` | Pass, 108 distinct states. All five invariants hold through the GPS LC and following voice LC. |
+| `CallTxLateEntryBrokenHeader.cfg` | `VoiceHeaderLc` fails at state 7: the first header carries an alias LC. |
+| `CallTxLateEntryBrokenLcss.cfg` | `EmbeddedLcLayout` fails at state 21: the first E says continuation instead of last. |
+| `CallTxLateEntryBrokenReturn.cfg` | `LateEntryVoiceReturn` fails at state 39: superframe 2 B repeats alias block 1 instead of the voice LC. |
+| `CallTxLateEntryBrokenRotation.cfg` | `LateEntryInbandRotation` fails at state 75: superframe 5 B carries alias block 1 where GPS is due. |
+| `CallTxLateEntryBrokenTerm.cfg` | `TerminatorVoiceLc` fails at state 107: the terminator carries a GPS LC. |
+
+The five failing configs are check-of-the-check model faults. The stock C path matches the passing model; this
+exercise found no new firmware defect. `TxEmbLc.tla` remains the proof of the modem copy/arm handoff. This model
+does not cover PI or RC signaling, modem internals, RF timing, or interoperability.
+
 ## Supplementary services
 
 [SuppSvc.tla](tla/SuppSvc.tla) follows `signalStart`, `signalTransmit`, `signalTick`, `signalTxDone`, `signalFinish`,

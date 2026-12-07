@@ -18,7 +18,7 @@ CONSTANTS
   \* @type: Bool;
   BreakRekey
 \* @typeAlias: lc = {tag: Str, body: Str};
-\* @typeAlias: burst = {kind: Str, idx: Int, sync: Str, lc: $lc};
+\* @typeAlias: burst = {kind: Str, idx: Int, sync: Str, lcss: Str, lc: $lc};
 Headers == 3      \* DMR_CALL_TX_HEADERS (one terminator, DMR_CALL_TX_TERMINATORS)
 Ahead == 4        \* DMR_CALL_TX_MAX_INFLIGHT; the HAL queue holds at least eight
 TailHolds == 3    \* DMR_CALL_TX_TAIL_HOLDS
@@ -28,13 +28,23 @@ VoiceLc(n) == Lc("call", IF n = 1 THEN "0/0/0/9997041/91" ELSE "3/0/0/9997041/99
 NoLc == Lc("none", "")
 \* @type: Seq($lc);
 Rotation == IF Inband THEN <<Lc("alias", "1"), Lc("alias", "2"), Lc("GPS", "1")>> ELSE <<>>
-\* @type: (Str, Int, Str, $lc) => $burst;
-Burst(k, i, sync, lc) == [kind |-> k, idx |-> i, sync |-> sync, lc |-> lc]
-Header(lc) == Burst("H", 0, "data", lc)
-Term(lc) == Burst("T", 0, "data", lc)
-Voice(i, lc) == Burst("V", i, IF i = 0 THEN "voice" ELSE "none", IF i \in 1..4 THEN lc ELSE NoLc)
+\* @type: (Int) => Str;
+ExpectedLcss(i) == CASE i = 1 -> "first"
+                         [] i \in {2, 3} -> "continuation"
+                         [] i = 4 -> "last"
+                         [] OTHER -> "single"
+VoiceLcss(i) == IF Scenario = "late-bad-lcss" /\ i = 4 THEN "continuation" ELSE ExpectedLcss(i)
+\* @type: (Str, Int, Str, Str, $lc) => $burst;
+Burst(k, i, sync, lcss, lc) == [kind |-> k, idx |-> i, sync |-> sync, lcss |-> lcss, lc |-> lc]
+Header(lc) == Burst("H", 0, "data", "single",
+                   IF Scenario = "late-bad-header" THEN Lc("alias", "bad") ELSE lc)
+Term(lc) == Burst("T", 0, "data", "single",
+                 IF Scenario = "late-bad-term" THEN Lc("GPS", "bad") ELSE lc)
+Voice(i, lc) == Burst("V", i, IF i = 0 THEN "voice" ELSE "none", VoiceLcss(i),
+                      IF i \in 1..4 THEN lc ELSE NoLc)
 EmptyAir == [h |-> 0, v |-> 0, t |-> 0, header |-> NoLc, frag |-> NoLc,
-             last |-> Burst("-", 0, "none", NoLc), prevInband |-> FALSE, inband |-> FALSE, termF |-> FALSE]
+             last |-> Burst("-", 0, "none", "single", NoLc), prevInband |-> FALSE,
+             inband |-> FALSE, termF |-> FALSE]
 NewCall(n, busy, warm, oldEmb) ==
   [phase |-> "on", n |-> n, ptt |-> TRUE, stop |-> "", busy |-> busy, warm |-> warm,
    holds |-> 0, due |-> FALSE, limit |-> 0,
@@ -71,7 +81,9 @@ Expire == TotDue /\
           IN c' = [c EXCEPT !.due = TRUE, !.limit = limit, !.tot = (c.stop = "" \/ Fixed),
                    !.stop = IF c.stop = "" \/ Fixed THEN "tot" ELSE c.stop, !.i = IF trim THEN 0 ELSE @]
              /\ q' = (IF trim THEN SubSeq(q, 1, limit - air.v) ELSE q) /\ UNCHANGED air
-Bound == IF Scenario = "long" THEN 257 * 6 ELSE 5 * 6
+LateScenario == Scenario \in {"late-control", "late-bad-header", "late-bad-lcss",
+                              "late-bad-return", "late-bad-rotation", "late-bad-term"}
+Bound == IF Scenario = "long" THEN 257 * 6 ELSE IF LateScenario THEN 7 * 6 ELSE 5 * 6
 ForcedRelease == c.phase = "on" /\ c.stop = "" /\
                  ((air.v = Bound /\ Scenario # "tot-ahead") \/ (Scenario = "tot-tail" /\ air.v = 13))
 Release == c.phase = "on" /\ c.ptt /\ c.h = 0 /\ ~TotDue /\
@@ -88,7 +100,10 @@ HasVoice == air.v > 0 \/ \E j \in DOMAIN q : q[j].kind = "V"
 AtEnd == c.stop # "" /\ c.i = 0 /\ ~TailAllowed /\ (~Fixed \/ HasVoice)
 \* In the fault-free control also exercise a starved source: tx_fill waits if more than one burst is queued.
 CanFill == Len(q) < Ahead /\ (c.h > 0 \/ AtEnd \/ c.warm \/ Len(q) <= 1)
-Want == IF Len(Rotation) > 0 /\ c.sf % 2 = 1 THEN 1 + ((c.sf \div 2) % Len(Rotation)) ELSE 0
+RotationWant(sf) == IF Len(Rotation) > 0 /\ sf % 2 = 1 THEN 1 + ((sf \div 2) % Len(Rotation)) ELSE 0
+Want == IF Scenario = "late-bad-return" /\ c.sf = 2 THEN 1
+        ELSE IF Scenario = "late-bad-rotation" /\ c.sf = 5 THEN 1
+        ELSE RotationWant(c.sf)
 Select(w) == IF w = c.want THEN c.emb ELSE IF w = 0 THEN c.lc ELSE Rotation[w]
 NextSf == IF Scenario = "long" /\ Fixed THEN (c.sf + 1) % (2 * Len(Rotation))
           ELSE IF c.sf < 255 THEN c.sf + 1 ELSE c.sf
@@ -171,6 +186,30 @@ SameCallLc ==
         THEN air.last.lc = air.frag /\
              (air.frag = air.header \/ (air.v > 6 /\ \E i \in 1..Len(Rotation) : air.frag = Rotation[i]))
         ELSE air.last.lc = NoLc)
+
+\* TS 102 361-2 5.2.1.1/5.2.2.1: the header identifies the group or individual voice call.
+VoiceHeaderLc == air.last.kind = "H" => air.last.lc = VoiceLc(c.n)
+
+\* TS 102 361-1 7.1.3.0: A and F have LCSS single; one LC spans B-E as first, continuation,
+\* continuation, last. That complete LC is what a receiver uses for late entry.
+EmbeddedLcLayout == air.last.kind = "V" =>
+  /\ air.last.lcss = ExpectedLcss(air.last.idx)
+  /\ IF air.last.idx \in 1..4 THEN air.last.lc = air.frag ELSE air.last.lc = NoLc
+
+\* TS 102 361-2 5.2 and 5.4: alias/GPS alternate with voice LC superframes, so a late-entry
+\* receiver always gets call addressing in the next superframe.
+LateEntryVoiceReturn == air.last.kind = "V" /\ air.last.idx \in 1..4 =>
+  LET sf == (air.v - 1) \div 6
+  IN sf % 2 = 0 => air.last.lc = VoiceLc(c.n)
+
+\* The intervening embedded PDUs rotate through the alias blocks and GPS in order.
+LateEntryInbandRotation == air.last.kind = "V" /\ air.last.idx \in 1..4 =>
+  LET sf == (air.v - 1) \div 6
+      want == RotationWant(sf)
+  IN sf % 2 = 1 /\ Len(Rotation) > 0 => air.last.lc = Rotation[want]
+
+\* TS 102 361-2 5.2.1.1/5.2.2.1: EOT repeats the call's voice-channel-user LC.
+TerminatorVoiceLc == air.last.kind = "T" => air.last.lc = VoiceLc(c.n)
 
 \* TS 102 361-2 5.4.1: "max occurrence frequency of inband data during a voice call is 1 every 2 superframes".
 InbandRate == ~(air.inband /\ air.prevInband)
