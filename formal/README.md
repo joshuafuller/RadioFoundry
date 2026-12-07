@@ -1160,7 +1160,7 @@ checks activation and requested downlink stop across both the core and modem que
 | Config | TLC result |
 |---|---|
 | `BsOutboundControl.cfg` | C behavior. `GracefulStopDropsNothing` fails after 7 states: the header, voice A, and terminator have left `bsOutbound`, but all three remain in the modem queue when unkey drops them. |
-| `BsOutboundFixed.cfg` | Pass, 61 distinct states, depth 16. The abstract stop waits for the modem queue as well as `bsOutbound`. |
+| `BsOutboundFixed.cfg` | Pass, 72 distinct states, depth 16. The abstract stop waits for the modem queue as well as `bsOutbound`; the added epoch case also holds. |
 | `BsOutboundKnown.cfg` | Known answer. `TcLabelsFollowing` fails after 3 states when the first TS1 CACH is deliberately labeled TS2. |
 
 The temporary host probe used the real split-hotspot entry points and simulated modem queue, then was removed. Just
@@ -1188,6 +1188,54 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-BsOutboundFixed -config BsOutboundFixed.cfg BsOutbound
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
   -metadir ../../build/formal/tlc-BsOutboundKnown -config BsOutboundKnown.cfg BsOutbound
+```
+
+## BS outbound, SFR runner, and slot-epoch completion
+
+`DmrFec/BsOutbound.lean` now composes the already-proved BPTC, Golay, QR, RS, embedded-LC and CACH pieces into
+complete 36-octet BS slots. The ten new slot vectors cover Idle, CSBK, a locally completed terminator, an unsupported
+burst's Idle fallback, and voice A-F with the BS voice SYNC or EMB/LC middle. `DmrFec/Sfr.lean` checks every role,
+framing and inbound-slot synchronization choice, both runner sync conversions, raw BS data/voice recovery, all four
+CRC-CCITT masks, RS LC validation and LC-header/terminator recovery. `run_fec.sh` agrees on all 104 added rows and
+146,420 rows overall. `mutants/bssfr.tsv` rejects changes to both BS SYNCs, their position, voice LCSS, SFR framing,
+slot sync, raw BPTC/sync/CRC recovery and LC recovery.
+
+The `epoch` case added to `BsOutbound.tla` follows `slotEpochSet`, nearest-slot rounding in `slotEpochLabel`, bounded
+residual tracking and `slotEpochClear`. `BsOutboundEpochControl.cfg` passes in 11 states; the combined fixed model now
+passes in 72 states. `BsOutboundEpochKnown.cfg` reverses TS1/TS2 and violates `EpochLabels` in three states. This proves
+the integer state model, not oscillator accuracy, interrupt timestamp quality or the modem's physical slot boundary.
+
+`StandaloneSfr.tla` already names the runner's three-slot repeat timing, placeholder gap fill, queue ownership and
+framing. Its new echo case checks that a received burst distinct from every sent burst is not suppressed. The control
+model violates `DistinctCollisionRepeats` in seven states. The fixed model compares complete payloads and passes all
+44 states.
+
+The counterexample is present in C. Both payloads below are valid outputs of `ambeFecEncode`; they differ but have the
+same 32-bit FNV-1a value used by `is_echo`:
+
+```
+sent_hash=00a8ef93 received_hash=00a8ef93 distinct=1 echo=1
+```
+
+`formal/probes/sfr_echo_collision.c` reproduces the failure and exits nonzero on the current C. ETSI TS 102 361-1
+V2.7.1 clause 5.1.4.2 says, “The BS re-transmits the outbound voice on the alternate TDMA channel.” The hash-only
+comparison can instead discard a different valid inbound voice burst during the 500 ms echo window. The fixed model
+is an abstract repair; firmware is unchanged.
+
+The eight names left uncovered in this area are LOW VALUE for this audit: codeplug SFR encode/decode, the MMDVM
+same-frequency trigger, runner start/stop, beacon scheduling and the no-data-hold setter. They select product mode or
+copy configuration but do not themselves choose an ETSI bit or transition once the modeled runner is active.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundEpochControl -config BsOutboundEpochControl.cfg BsOutbound
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundEpochKnown -config BsOutboundEpochKnown.cfg BsOutbound
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-StandaloneSfrEcho -config StandaloneSfrEcho.cfg StandaloneSfr
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-StandaloneSfrEchoFixed -config StandaloneSfrEchoFixed.cfg StandaloneSfr
 ```
 
 ## Hotspot RF uplink

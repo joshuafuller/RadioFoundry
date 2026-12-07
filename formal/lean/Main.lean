@@ -83,6 +83,50 @@ def main : IO Unit := do
   for d in List.range 16 do
     let p := (d * 0x1234 + 0x55) % 2 ^ 17
     IO.println s!"bs_cach {hex (d * 2 ^ 17 + p)} {hex (bsCach (d / 8) ((d / 4) % 2) (d % 4) p)}"
+  -- Complete BS outbound CACH + data/voice bursts. These extend the component-field vectors to the emitted slot.
+  let bsC := bsCach 1 1 1 0x1abcd
+  let idleAir := bsRawSlot (bsCach 0 1 2 0) (bsDataBurst 1 9 bsIdleInfo)
+  IO.println s!"bs_raw_idle 01 {hexBytes idleAir}"
+  let csbk := List.replicate 12 0x5a
+  IO.println s!"bs_raw_csbk {hexBytes csbk} {hexBytes (bsRawSlot bsC (bsDataBurst 7 3 csbk))}"
+  let lc := [0x00, 0x00, 0x00, 0x00, 0x00, 0xc9, 0x98, 0x78, 0x3c]
+  IO.println s!"bs_raw_term {hexBytes lc} {hexBytes (bsRawSlot bsC (bsDataBurst 2 2 (bsFullLc 0x99 lc)))}"
+  for index in List.range 6 do
+    let voice := List.replicate 27 (0x30 + index)
+    IO.println s!"bs_raw_voice {hexBytes (index :: voice ++ lc)} {hexBytes (bsRawSlot bsC (bsVoiceBurst 5 index lc voice))}"
+  IO.println s!"bs_raw_invalid 08 {hexBytes idleAir}"
+  -- SFR policy chooses one of the standard synchronization families; compare every stored/runtime role and input.
+  for role in List.range 7 do
+    for framing in List.range 5 do
+      for slot in List.range 2 do
+        let resolved := sfrResolveFraming role framing
+        let sync := sfrOutboundSync resolved slot
+        let accepted := (List.range 4).foldl (fun m s => if sfrInboundAccepted slot s then m + 2 ^ s else m) 0
+        let outCc := if role = 2 || role = 4 then 7 else 5
+        let hang := [1000, 2000, 4000, 0].getD (role % 4) 0
+        IO.println (s!"sfr_framing {hexBytes [role, framing, slot]} " ++
+          s!"{hexBytes [resolved, sync, accepted, slot, 5, outCc, hang >>> 8, hang &&& 0xff, 0, 0, 0x75, 0x30]}")
+  for family in List.range 5 do
+    let sfr := dmrToSfrSync family
+    IO.println s!"sfr_sync {hex family} {hexBytes [sfr, sfrToDmrSync sfr]}"
+  -- The SFR's raw recovery path sees the same complete BS bursts and must recover their standard fields.
+  IO.println s!"sfr_raw_data {hexBytes (idleAir.drop 3)} {hexBytes ([1, 9, 1] ++ bsIdleInfo)}"
+  let badSync := (List.range 5).foldl (fun b i => flipBit b (108 + i)) (bitsOfBytes (idleAir.drop 3))
+  IO.println s!"sfr_raw_none {hexBytes (bytesOfBits badSync)} 00ffff"
+  for index in List.range 6 do
+    let voice := List.replicate 27 (0x30 + index)
+    let air := bsRawSlot bsC (bsVoiceBurst 5 index lc voice)
+    let kind := if index = 0 then 2 else 3
+    let sync := if index = 0 then 1 else 0xff
+    IO.println s!"sfr_raw_voice {hexBytes (air.drop 3)} {hexBytes ([kind, 0xff, sync] ++ voice)}"
+  for (dt, mask) in [(0, 0x69), (3, 0xa5), (4, 0xaa), (6, 0xcc)] do
+    let info := sfrCrcInfo mask (List.range 10 |>.map (dt + · + 1))
+    IO.println s!"sfr_crc {hexBytes (dt :: info)} 1"
+    IO.println s!"sfr_crc_bad {hexBytes (dt :: info.dropLast ++ [info.getLast! ^^^ 1])} 0"
+  let fullLc := bsFullLc 0x96 lc
+  IO.println s!"sfr_lc_guess {hexBytes ([1, 0] ++ fullLc ++ lc)} ff"
+  IO.println s!"sfr_lc_guess {hexBytes ([1, 0] ++ fullLc.dropLast ++ [fullLc.getLast! ^^^ 1] ++ lc)} 1"
+  IO.println s!"sfr_lc_guess {hexBytes ([1, 1] ++ fullLc.dropLast ++ [fullLc.getLast! ^^^ 1] ++ lc)} 2"
   -- BPTC(196,96) (B.1.1): R(3)-R(0) in the first hex digit, then the 12 payload octets; out: the 33-octet burst
   for t in List.range 400 do
     let (m, s) := randBytes seed 12

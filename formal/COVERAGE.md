@@ -45,6 +45,7 @@ named functions; an `In progress` row credits none.
 | `UDP-IP` | `lean/DmrFec/UdpIp.lean`; `run_fec.sh` kinds `udpc_encode`, `udpc_round`, `udpc_path`, and `udpc_decode_observe` |
 | `DATA-PDU` | `lean/DmrFec/DataPdu.lean`; `run_fec.sh` kinds `datah_*` and the seven mutants in `mutants/datapdu.tsv` |
 | `BS-OUT` | `lean/DmrFec/BsOutbound.lean`, the `bs_*` vectors, and `tla/BsOutbound.tla` with its control/fixed/known-answer configs |
+| `BS-SFR-REST` | complete `bs_raw_*` and `sfr_*` Lean/C vectors; BS epoch and SFR echo control/fixed/known-answer TLA+ configs; `probes/sfr_echo_collision.c` |
 | `T3-CALLS` | `tla/T3Calls.tla` with call and supplementary-service control/fixed/known-answer configs |
 | `SFR-ROLE` | `tla/StandaloneSfr.tla` with its control, hang, collision, and mutant configs |
 | `MODEM` | `tla/ModemContract.tla` with its control/fixed/known-answer configs and `probes/modem_rc_tap_collision.c` |
@@ -61,12 +62,12 @@ if any uncovered high-value function in it decides an on-air bit or an ETSI stat
 | Link control, FEC, and soft decoding | 102 | 102 | 0 | PROVED | `FEC-GEN`, `FEC-FIELDS`, `FEC-CRC`, `FEC-RC`, `FEC-SOFT`, `LC`, and `CSBK`. |
 | Conventional call, privacy, and emergency | 152 | 60 | 92 | REMAINING | `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `SUPP`, `CHANNEL`, and `PRIVACY` prove the named paths; the remaining on-air classifiers and mixed call/privacy state are not all directly covered. |
 | Packet data and application protocols | 280 | 58 | 222 | REMAINING | `FEC-CRC`, `CNF-RX`, `CNF-TX`, `TEXT`, `UDP-IP`, and `DATA-PDU` cover the named bearer paths; packet construction/parsing and bearer lifecycle still contain uncovered ETSI decisions. |
-| BS outbound, SFR, and slot epoch | 89 | 11 | 78 | REMAINING | `HOT-NET`, `HOT-UP`, `BS-OUT`, and `SFR-ROLE` cover the named paths; runner scheduling and slot-epoch decisions remain. |
+| BS outbound, SFR, and slot epoch | 89 | 81 | 8 | PROVED | `HOT-NET`, `HOT-UP`, `BS-OUT`, `SFR-ROLE`, and `BS-SFR-REST`; eight product configuration/lifecycle names are LOW VALUE. |
 | Tier III | 170 | 55 | 115 | REMAINING | `T3-PDU`, `T3-ACCESS`, `T3-CALLS`, and `T3-SUPL` cover the named paths; channel-plan, system, hunting, voting, and data-lifecycle decisions remain. |
 | Hotspot and MMDVM | 166 | 17 | 149 | REMAINING | `TRELLIS`, `HOT-NET`, `HOT-UP`, and `BS-OUT` cover the named air paths; frame conversion and split scheduling still decide ETSI bits/timing. |
 | Radio DMR glue | 99 | 14 | 85 | REMAINING | `CHANNEL` and `SFR-ROLE` cover the named paths; DMR/Tier III data, emergency, denial, and timer glue still drives ETSI transitions. |
 | Modem DMR engines | 236 | 3 | 233 | REMAINING | `TX-LC` and `MODEM` establish the bounded event contract, but receive classification, LC freshness, slot/CC/RC state, and BS emission remain beyond that contract. |
-| **Total** | **1,331** | **320** | **1,011** |  |  |
+| **Total** | **1,331** | **390** | **941** |  |  |
 
 The total includes all 170 Tier III names in the function map. Local helpers are functions too; a public caller's proof
 does not make them disappear from the denominator.
@@ -93,7 +94,6 @@ an on-air bit or ETSI state transition.
 |---|---|---|
 | Conventional call, privacy, and emergency | Full-LC voice classification; mixed receive/late-entry/privacy sequencing and call timers not directly named by the landed models | 361-1 5.1-5.2, 7.1.2, 9.3; 361-2 5.1-6.3 |
 | Packet data and application protocols | Packet block counts/padding, unconfirmed and response lifecycle, header/body rejection, IP/UDP reconstruction, and data privacy transport | 361-1 8.2, 9.2; 361-3 5.3-5.7 |
-| BS outbound, SFR, and slot epoch | Remaining BS field generation, SFR runner ownership/timing, gap fill, echo filtering, framing conversion, and slot-epoch tracking | 361-1 4.5, 5.1.1-5.1.2, 7.1.3-7.1.4, 9.1; 361-2 5.1-5.2 |
 | Tier III | Channel-plan lookup, system/auth/backoff helpers, hunt/vote state, and the unmodeled parts of supplementary and packet-data lifecycle | 361-4 6.2-6.6, Annex C-D |
 | Hotspot and MMDVM | Rate 1/2 and Rate 1 frame conversion, uplink close/loss behavior, and split slot-clock/schedule/framing decisions | 361-1 5.1, 7.1, 9.1, B.1-B.2; 361-2 5.2 |
 | Radio DMR glue | Tier III retune/follow/access, conventional and packet-data transmit admission, emergency/stun/kill handling, and protocol timers | 361-1 5.1, 8.2, 9.2; 361-2 5.2-6.1; 361-3 5-6; 361-4 6.3-6.6 |
@@ -197,19 +197,19 @@ of scope.
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
 | `core/dmr/bsOutbound.c` | `bsOutboundPush`, `bsOutboundNext`, `bsOutboundRawSlot` | 3 | 361-1 4.5, 5.1.1-5.1.2, 7.1.3, 7.3, 9.1 | Yes: `HOT-NET` |
-| `core/dmr/bsOutbound.c` | `bsOutboundInit`, `bsOutboundReset`, `bsOutboundDrop`, `bsOutboundSetAt`, `bsOutboundAtMask`, `bsOutboundSetShortLc`, `slc_row`, `make_idle`, `raw_voice`, `raw_data` | 10 | 361-1 4.5, 7.1.3-7.1.4, 7.3/D.2, 9.1 | Partial, 3 covered: `bsOutboundSetAt`, `bsOutboundSetShortLc`, `slc_row` by `BS-OUT`; bit-exact Idle/CACH vectors do not cover the other functions by name |
-| `core/dmr/bsOutbound.c` | `slot_clear`, `next_s`, `put_sync` | 3 | 361-1 5.1.1, 7.1.3, 7.3/D.2 slot state and synchronization-bit placement | No |
+| `core/dmr/bsOutbound.c` | `bsOutboundInit`, `bsOutboundReset`, `bsOutboundDrop`, `bsOutboundSetAt`, `bsOutboundAtMask`, `bsOutboundSetShortLc`, `slc_row`, `make_idle`, `raw_voice`, `raw_data` | 10 | 361-1 4.5, 7.1.3-7.1.4, 7.3/D.2, 9.1 | Yes: `BS-OUT`, `BS-SFR-REST` |
+| `core/dmr/bsOutbound.c` | `slot_clear`, `next_s`, `put_sync` | 3 | 361-1 5.1.1, 7.1.3, 7.3/D.2 slot state and synchronization-bit placement | Yes: `BS-OUT`, `BS-SFR-REST` |
 | `core/dmr/sfr.c` | `sfrEngineRfBurst`, `sfrEngineNetBurst`, `sfrEngineOutboundSlot`, `sfrUplinkBurst` | 4 | 361-1 5.1.2, 7.1.3, 7.3; 361-2 5.2 | Yes: `HOT-NET`, `HOT-UP` |
-| `core/dmr/sfr.c` | `sfrChannelDecode`, `sfrChannelEncode`, `sfrResolveFraming`, `sfrConfigBuild`, `sfrOutboundSync`, `sfrInboundSyncAccepted`, `sfrDedupVoice`, `sfrLateEntryVoice`, `sfrUserRxColorCode`, `sfrEngineInit`, `sfrEngineRfLc`, `sfrEngineNetAbort`, `sfrEngineFlush`, `sfrEngineEndHang`, `sfrEngineSpace`, `sfrUplinkReset`, `sfrUplinkLost`, `sfrDataBurstCrcOk`, `sfrRawClassify`, `sfrRawAmbe`, `sfrLcBurstGuess` | 21 | 361-1 5.1, 7.1, 7.3, 9.1-9.3; SFR policy is Product | No |
-| `core/dmr/sfr.c` | `queuePush`, `queueHas`, `queueDropNet`, `isLcBurst`, `isVoiceCallBurst`, `sfrLcKnown`, `gfMul`, `rs129Ok`, `crc16Ok`, `rawMiddle`, `bitErrors`, `bptcExtract` | 12 | 361-1 5.1, 7.1, 9.1-9.3; inbound validation and queue policy | No |
-| `core/dmr/sfr.c` | `sfrHangMs`, `sfrMmdvmTrigger` | 2 | 361-1 5.1 call hang timing; Product host-trigger policy | No |
+| `core/dmr/sfr.c` | `sfrChannelDecode`, `sfrChannelEncode`, `sfrResolveFraming`, `sfrConfigBuild`, `sfrOutboundSync`, `sfrInboundSyncAccepted`, `sfrDedupVoice`, `sfrLateEntryVoice`, `sfrUserRxColorCode`, `sfrEngineInit`, `sfrEngineRfLc`, `sfrEngineNetAbort`, `sfrEngineFlush`, `sfrEngineEndHang`, `sfrEngineSpace`, `sfrUplinkReset`, `sfrUplinkLost`, `sfrDataBurstCrcOk`, `sfrRawClassify`, `sfrRawAmbe`, `sfrLcBurstGuess` | 21 | 361-1 5.1, 7.1, 7.3, 9.1-9.3; SFR policy is Product | Partial, 19 covered: `BS-SFR-REST`, `SFR-ROLE`, `HOT-NET`, `HOT-UP`; `sfrChannelDecode`/`Encode` are LOW VALUE codeplug persistence |
+| `core/dmr/sfr.c` | `queuePush`, `queueHas`, `queueDropNet`, `isLcBurst`, `isVoiceCallBurst`, `sfrLcKnown`, `gfMul`, `rs129Ok`, `crc16Ok`, `rawMiddle`, `bitErrors`, `bptcExtract` | 12 | 361-1 5.1, 7.1, 9.1-9.3; inbound validation and queue policy | Yes: `BS-SFR-REST`, `SFR-ROLE`, `HOT-NET` |
+| `core/dmr/sfr.c` | `sfrHangMs`, `sfrMmdvmTrigger` | 2 | 361-1 5.1 call hang timing; Product host-trigger policy | Partial, 1 covered: `sfrHangMs` by `BS-SFR-REST`; `sfrMmdvmTrigger` is LOW VALUE mode activation |
 | `core/dmr/sfrRunner.c` | `make_tx` | 1 | 361-1 5.1.2, 7.3 | Yes: `HOT-NET` |
-| `core/dmr/sfrRunner.c` | `remember_sent`, `remember_queued`, `is_echo`, `sfrRunnerStart`, `sfrRunnerSetBeacon`, `queue_burst`, `fill_gaps`, `next_slot`, `try_key`, `sfrRunnerPoll`, `to_sfr_burst`, `rx_voice_fec`, `rx_burst`, `sfrRunnerEvent`, `sfrRunnerNetBurst` | 15 | 361-1 5.1, 7.3, 9.1; echo, beacon, and queue policy are Product | No |
-| `core/dmr/sfrRunner.c` | `hash_payload`, `aired`, `has_placeholder`, `is_lc_type`, `has_crc` | 5 | 361-1 5.1/9.1 burst validation and deduplication policy | No |
-| `core/dmr/sfrRunner.c` | `to_sfr_sync`, `to_family`, `sfrRunnerStop`, `due`, `sfrRunnerSetNoDataHold`, `sfrRunnerNetAbort` | 6 | 361-1 5.1/7.1/9.1 framing conversion, timer, and runner lifecycle | No |
-| `core/dmr/slotEpoch.c` | `slotEpochSet`, `slotEpochValid`, `slotEpochLabel`, `slotEpochTrack` | 4 | 361-1 5.1.1 slot alignment; split-duplex tracking policy is Product | No |
-| `core/dmr/slotEpoch.c` | `div_round` | 1 | 361-1 5.1.1 slot-boundary rounding | No |
-| `core/dmr/slotEpoch.c` | `slotEpochInit`, `slotEpochClear` | 2 | 361-1 5.1.1 slot-epoch lifecycle | No |
+| `core/dmr/sfrRunner.c` | `remember_sent`, `remember_queued`, `is_echo`, `sfrRunnerStart`, `sfrRunnerSetBeacon`, `queue_burst`, `fill_gaps`, `next_slot`, `try_key`, `sfrRunnerPoll`, `to_sfr_burst`, `rx_voice_fec`, `rx_burst`, `sfrRunnerEvent`, `sfrRunnerNetBurst` | 15 | 361-1 5.1, 7.3, 9.1; echo, beacon, and queue policy are Product | Partial, 13 covered: `BS-SFR-REST`, `SFR-ROLE`, `HOT-NET`; `sfrRunnerStart` and `SetBeacon` are LOW VALUE lifecycle/configuration |
+| `core/dmr/sfrRunner.c` | `hash_payload`, `aired`, `has_placeholder`, `is_lc_type`, `has_crc` | 5 | 361-1 5.1/9.1 burst validation and deduplication policy | Yes: `BS-SFR-REST`, `SFR-ROLE` |
+| `core/dmr/sfrRunner.c` | `to_sfr_sync`, `to_family`, `sfrRunnerStop`, `due`, `sfrRunnerSetNoDataHold`, `sfrRunnerNetAbort` | 6 | 361-1 5.1/7.1/9.1 framing conversion, timer, and runner lifecycle | Partial, 3 covered: sync conversion by `BS-SFR-REST`, abort by `HOT-NET`; stop, beacon deadline and the policy setter are LOW VALUE |
+| `core/dmr/slotEpoch.c` | `slotEpochSet`, `slotEpochValid`, `slotEpochLabel`, `slotEpochTrack` | 4 | 361-1 5.1.1 slot alignment; split-duplex tracking policy is Product | Yes: `BS-SFR-REST` |
+| `core/dmr/slotEpoch.c` | `div_round` | 1 | 361-1 5.1.1 slot-boundary rounding | Yes: `BS-SFR-REST` |
+| `core/dmr/slotEpoch.c` | `slotEpochInit`, `slotEpochClear` | 2 | 361-1 5.1.1 slot-epoch lifecycle | Yes: `BS-SFR-REST` |
 
 ### Tier III
 

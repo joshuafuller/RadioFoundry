@@ -5,7 +5,7 @@
 \* One step is a 30 ms TDMA slot. An accepted inbound burst is ready for the opposite slot three steps (90 ms)
 \* later. The model keeps the source LC as an observer; the C queue does not, which exposes the collision trace.
 EXTENDS FiniteSets, Naturals, Sequences
-CONSTANTS Cases, FixHang, FixOwner, Mutant
+CONSTANTS Cases, FixHang, FixOwner, FixEcho, Mutant
 
 None == "none"
 Alpha == "alpha"
@@ -42,9 +42,11 @@ Hang == <<H(0, Alpha, "hA"), V(2, Alpha, 0, "aA", FALSE), T(4, Alpha, "tA")>>
 User == <<U(0, "direct", 0, "u0"), U(2, "direct", 1, "u1"), U(3, "repeat", 0, "u0"),
           U(4, "direct", 2, "u2"), U(5, "repeat", 1, "u1"), U(7, "repeat", 2, "u2"),
           U(9, "repeat", 3, "u3")>>
+\* A different valid voice payload with the same 32-bit FNV-1a value as a burst in sent[].
+EchoCollision == <<V(0, Alpha, 0, "hash-collision", FALSE)>>
 Inbound(c) == CASE c = "normal" -> Normal [] c = "late" -> Late [] c = "handover" -> Handover
                   [] c = "collision" -> Collision [] c = "hang" -> Hang [] c = "cwid" -> Normal
-                  [] OTHER -> User
+                  [] c = "echo" -> EchoCollision [] OTHER -> User
 
 Lcss(i) == CASE i = 1 -> 1 [] i \in {2, 3} -> 3 [] i = 4 -> 2 [] OTHER -> 0
 OutSync == "TS2"
@@ -75,14 +77,15 @@ ReceiveRepeater ==
   /\ scenario # "user" /\ HasInput
   /\ LET raw == Inbound(scenario)[pos]
          b == [raw EXCEPT !.ord = pos]
+         take == b.accept /\ (scenario # "echo" \/ FixEcho)
          baseLc == IF ~rfCall THEN None ELSE rfLc
          nextLc == IF b.kind \in {"header", "term"} THEN b.owner
                    ELSE IF b.embedded /\ baseLc = None THEN b.owner ELSE baseLc
      IN /\ pos' = pos + 1
-        /\ q' = IF b.accept THEN Append(q, b) ELSE q
-        /\ rfCall' = IF ~b.accept THEN rfCall ELSE b.kind # "term"
-        /\ rfLc' = IF b.accept THEN nextLc ELSE rfLc
-        /\ pendingId' = TRUE
+        /\ q' = IF take THEN Append(q, b) ELSE q
+        /\ rfCall' = IF take THEN b.kind # "term" ELSE rfCall
+        /\ rfLc' = IF take THEN nextLc ELSE rfLc
+        /\ pendingId' = take
   /\ UNCHANGED <<scenario, t, slotDone, txLc, keyed, lastTraffic, hangLc, air, lastSeq, lastSeqAt,
                  userFirst, userRpt, lastBusy, cwidStarted, cwidSafe>>
 
@@ -185,4 +188,6 @@ UserRoleWiring ==
 
 CwidNeverPreempts == cwidSafe
 CwidRunsAfterTraffic == scenario = "cwid" /\ t = End => cwidStarted
+DistinctCollisionRepeats == scenario = "echo" /\ t = 3 /\ slotDone =>
+  \E i \in DOMAIN air : air[i].tag = "hash-collision"
 ====
