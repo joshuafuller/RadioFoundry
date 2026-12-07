@@ -195,6 +195,68 @@ int main(void)
 			dmrFecSlotTypeEncode((uint8_t)(m >> 4), (uint8_t)(m & 15), burst);
 			phex(burst, 33);
 			printf("\n");
+		} else if (!strcmp(code, "udpc_encode") || !strcmp(code, "udpc_round")) {
+			uint8_t a[16], h[DMR_UDPC_HEADER_MAX];
+			hexbytes(in, a);
+			uint16_t sourcePort = (uint16_t)(a[3] << 8 | a[4]);
+			uint16_t destinationPort = (uint16_t)(a[5] << 8 | a[6]);
+			int n = dmrDataCompressUDPHeader((uint16_t)(a[0] << 8 | a[1]), a[2],
+									 sourcePort, destinationPort, h);
+			if (!strcmp(code, "udpc_round")) {
+				dmrDataPacket_t packet = {.sap = DMR_SAP_UDPIP_COMPRESSION, .src = 0x010203,
+					.dst = 0x040506, .length = (uint16_t)(n + 1)};
+				dmrDataUDP_t udp;
+				memcpy(packet.data, h, n);
+				packet.data[n] = 0xaa;
+				dmrDataResetIpTxStats();
+				dmrDataCountIpTx(packet.sap, packet.data, packet.length, DMR_TYPE_RATE_1_2, false);
+				dmrDataIpTxStats_t stats;
+				dmrDataGetIpTxStats(&stats);
+				if (!dmrDataGetUDP(&packet, &udp) || udp.srcPort != sourcePort ||
+				    udp.dstPort != destinationPort || udp.length != 1 || udp.payload[0] != 0xaa ||
+				    stats.sap3 != 1 || stats.octetsSaved != (uint32_t)(28 - n)) {
+					puts("bad-round");
+					continue;
+				}
+			}
+			phex(h, n);
+			putchar('\n');
+		} else if (!strcmp(code, "udpc_path")) {
+			uint8_t a[16], l4[9] = {0};
+			hexbytes(in, a);
+			bool group = a[0] != 0;
+			uint32_t src = 0x010203, dst = 0x040506;
+			uint32_t srcIp = a[1] ? dmrDataPeripheralAddress(src) : dmrDataIdAddress(false, src);
+			uint32_t dstIp = group ? dmrDataIdAddress(true, dst) :
+				(a[2] ? dmrDataPeripheralAddress(dst) : dmrDataIdAddress(false, dst));
+			memcpy(l4, a + 5, 4);
+			l4[5] = sizeof l4;
+			l4[8] = 0xaa;
+			const uint8_t *pdu;
+			uint8_t sap;
+			int n = dmrDataEncodeIP(group, dst, src, dstIp, srcIp, DMR_IP_TTL_DEFAULT,
+				DMR_IP_PROTO_UDP, l4, sizeof l4, true, (uint16_t)(a[3] << 8 | a[4]), &pdu, &sap);
+			if (sap != DMR_SAP_UDPIP_COMPRESSION) {
+				puts("not-compressed");
+				continue;
+			}
+			phex(pdu, n);
+			putchar('\n');
+		} else if (!strcmp(code, "udpc_decode_observe")) {
+			uint8_t a[32];
+			int n = hexbytes(in, a);
+			dmrDataPacket_t packet = {.sap = DMR_SAP_UDPIP_COMPRESSION, .group = a[0] != 0,
+				.src = 0x010203, .dst = 0x040506, .length = (uint16_t)(n - 1)};
+			dmrDataUDP_t udp;
+			memcpy(packet.data, a + 1, n - 1);
+			if (!dmrDataGetUDP(&packet, &udp)) {
+				puts("00");
+				continue;
+			}
+			printf("01%04x%04x%08x%08x%02x", udp.srcPort, udp.dstPort,
+				(unsigned)udp.srcIp, (unsigned)udp.dstIp, (unsigned)udp.length);
+			phex(udp.payload, udp.length);
+			putchar('\n');
 		} else if (!strcmp(code, "lc_pack")) {
 			uint8_t d[10], pdu[9];
 			hexbytes(in, d);

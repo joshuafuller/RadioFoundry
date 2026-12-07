@@ -273,6 +273,64 @@ def main : IO Unit := do
         IO.println s!"csbk_emergency {args} {hexBytes (Csbk.wire (Csbk.emergency group fid dst src))}"
   for src in [0, 1, 0x010203, 0x7fffff, 0xffffff] do
     IO.println s!"csbk_bs_activation {csbkWords [src]} {hexBytes (Csbk.wire (Csbk.bsActivation src))}"
+  -- TS 102 361-3 7.2 compressed UDP/IPv4 headers. The port table is the C configuration under test.
+  let indexedPort := fun id =>
+    let value := BitVec.ofNat 7 id
+    if h : value = 0 then UdpIp.Port.explicit 0 else UdpIp.Port.indexed value h
+  let vectorPort := fun port =>
+    if port == 5016 then indexedPort 1
+    else if port == 5017 then indexedPort 2
+    else if port == 4007 then indexedPort 98
+    else UdpIp.Port.explicit (BitVec.ofNat 16 port)
+  let udpcHeader := fun (ipId said daid : Nat) (source destination : UdpIp.Port) =>
+    { identification := BitVec.ofNat 16 ipId
+      said := BitVec.ofNat 4 said
+      daid := BitVec.ofNat 4 daid
+      opcode := .udpIPv4
+      source
+      destination }
+  let udpcArgs := fun ipId said daid sourcePort destinationPort =>
+    T3Pdu.octets 2 ipId ++ [16 * said + daid] ++
+      T3Pdu.octets 2 sourcePort ++ T3Pdu.octets 2 destinationPort
+  let udpcBytes := fun (h : UdpIp.Header) => h.encode.bytes.map BitVec.toNat
+  -- Every value in both address-ID fields, with the two standard port IDs.
+  for said in List.range 16 do
+    for daid in List.range 16 do
+      let h := udpcHeader 0x1234 said daid (indexedPort 1) (indexedPort 2)
+      IO.println s!"udpc_encode {hexBytes (udpcArgs 0x1234 said daid 5016 5017)} {hexBytes (udpcBytes h)}"
+  -- All four indexed/explicit extension layouts and every configured port ID.
+  for (sourcePort, destinationPort) in
+      [(5016, 5016), (5017, 5016), (4007, 4007), (6000, 5016), (5016, 6000), (50000, 161)] do
+    let h := udpcHeader 7 0 0 (vectorPort sourcePort) (vectorPort destinationPort)
+    IO.println s!"udpc_round {hexBytes (udpcArgs 7 0 0 sourcePort destinationPort)} {hexBytes (udpcBytes h)}"
+  -- The full transmit path derives each defined SAID/DAID from the packet addresses.
+  for (group, sourcePeripheral, destinationPeripheral) in
+      [(false, false, false), (false, true, false), (false, false, true),
+       (false, true, true), (true, true, false)] do
+    let said := if sourcePeripheral then 1 else 0
+    let daid := if group then 2 else if destinationPeripheral then 1 else 0
+    let h := udpcHeader 9 said daid (.explicit 50000) (.explicit 161)
+    let args := [if group then 1 else 0, if sourcePeripheral then 1 else 0,
+      if destinationPeripheral then 1 else 0] ++ T3Pdu.octets 2 9 ++
+      T3Pdu.octets 2 50000 ++ T3Pdu.octets 2 161
+    IO.println s!"udpc_path {hexBytes args} {hexBytes (udpcBytes h ++ [0xaa])}"
+  -- Production transmit never creates these reserved or unconfigured IDs. Record the receive API's observation.
+  let observedPort := fun p => match p with
+    | UdpIp.Port.explicit number => number.toNat
+    | UdpIp.Port.indexed id _ =>
+      if id.toNat == 1 then 5016 else if id.toNat == 2 then 5017
+      else if id.toNat == 98 then 4007 else 0x8000 + id.toNat
+  let observedIp := fun network llid => network * 2^24 + llid
+  let observe := fun group (h : UdpIp.Header) =>
+    let sourceIp := observedIp (if h.said.toNat == 1 then 13 else 12) 0x010203
+    let destinationIp := observedIp (if group then 225 else if h.daid.toNat == 1 then 13 else 12) 0x040506
+    [1] ++ T3Pdu.octets 2 (observedPort h.source) ++ T3Pdu.octets 2 (observedPort h.destination) ++
+      T3Pdu.octets 4 sourceIp ++ T3Pdu.octets 4 destinationIp ++ [1, 0xaa]
+  for (group, h) in
+      [(false, udpcHeader 0x2345 2 3 (indexedPort 3) (indexedPort 95)),
+       (false, udpcHeader 0x2345 12 12 (indexedPort 127) (indexedPort 98)),
+       (true, udpcHeader 0x2345 15 15 (indexedPort 95) (indexedPort 127))] do
+    IO.println s!"udpc_decode_observe {hexBytes ((if group then 1 else 0) :: udpcBytes h ++ [0xaa])} {hexBytes (observe group h)}"
   -- Tier III vectors carry API values as fixed-width words and PDU bytes as transmitted.
   let t3words := fun xs => hexBytes (xs.flatMap (T3Pdu.octets 4))
   let t3CsbkWords := fun (xs : List Nat) => t3words (T3Pdu.uint (xs.take 4) :: xs.drop 4)

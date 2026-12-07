@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# TS 102 361-3 compressed UDP/IPv4 header
+SAID and DAID one bit late	core/dmr/dmrData.c	out[2] = ids;// SAID, DAID	out[2] = (uint8_t)(ids << 1);// SAID, DAID

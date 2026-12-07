@@ -1067,3 +1067,43 @@ block, no pad, and only the shared header's `emergency` input set,
 emergency as outbound-only, so this shows a reserved-bit leak if a caller
 supplies that flag on an inbound header. It does not show a bad transmission
 from an in-contract caller.
+
+## Compressed UDP/IPv4 header
+
+`DmrFec/UdpIp.lean` models TS 102 361-3 V1.3.1 §§5.6 and 7.2, especially tables 7.14–7.21. The typed header contains
+the 16-bit IPv4 identification, four-bit SAID and DAID, the defined two-bit opcode, and two ports. A port is either a
+nonzero seven-bit SPID/DPID or a 16-bit explicit port. That type determines whether extended header 1 and extended
+header 2 are present and keeps their ordering in the wire encoder.
+
+`decode_encode` proves that decoding an encoded header returns the original header for every representable value.
+The field lemmas bound the identification, address IDs, opcode, port IDs, and explicit ports at their transmitted
+widths. `extended_iff_id_zero` proves the table 7.20/7.21 extension rule. `encoded_length` proves that the only header
+sizes are 5, 7, and 9 octets.
+
+| Vector kind | Count | C path and result |
+|---|---:|---|
+| `udpc_encode` | 256 | `dmrDataCompressUDPHeader`; every SAID and DAID value agrees |
+| `udpc_round` | 6 | compressor, `fullUDPLength`, and `dmrDataGetUDP`; all four indexed/explicit layouts and IDs 1, 2, and 98 agree |
+| `udpc_path` | 5 | `dmrDataEncodeIP` / `encodeUDP`; radio, peripheral, and group address IDs agree |
+| `udpc_decode_observe` | 3 | `dmrDataGetUDP`; reserved and unconfigured IDs are accepted as described below |
+
+Production transmit creates SAID 0 or 1, DAID 0, 1, or 2, port IDs 1, 2, or 98, and explicit ports. The observation
+vectors also feed the receiver Lean encodings that transmit does not create. Unknown port IDs 3, 95, and 127 are
+reported as `0x8000 | ID`. Any SAID other than 1 maps to the configured radio network. Any individual DAID other than
+1 does the same. A group packet maps every DAID to the configured group network. These reserved or unconfigured
+values have no ETSI-defined address or port linkage, so this is recorded implementation behavior, not a conformance
+finding. The service reads DAID from the low nibble of octet 2, matching table 7.14.
+
+Run both comparisons from the repository root. The feature must be built with `CONFIG_DMR_UDP_COMPRESS`, as it is in
+the formal harness configuration.
+
+```sh
+(cd formal && ./run_fec.sh)
+(cd formal/lean && lake build)
+formal/mutate.sh formal/mutants/udpc.tsv
+```
+
+The unmodified C agrees with the Lean vectors. Moving SAID/DAID one bit in the compressor makes `run_fec.sh` report
+`DISAGREE`, and the mutation runner kills the mutant. No in-contract C disagreement was found. The proof stops at the
+compressed header and receive API. It does not prove IP/UDP checksums, packet scheduling, RF behavior, or configured
+manufacturer-specific network and port tables.

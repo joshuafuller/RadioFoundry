@@ -31,7 +31,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 13 | CSBK and MBC PDUs, including Tier III | Lean + C + TLA+ | 361-1 7.2/7.4; 361-2 7; 361-4 7 | `dmrData.c`, `dmrDataService.c`, `dmr_lc.c`, `t3_pdu.c` | high | high | done: typed round trips and ranges; 7,551 vectors agree; field-width mutant rejected; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 
-Order now: every item above is done. Left, by the audit below: 361-3 5.6 UDP/IPv4 header compression (Lean round trip, low effort) and Tier III beyond random access (TLA+, high effort).
+Order now: every item above is done. Left, by the audit below: Tier III beyond random access (TLA+, high effort).
 
 ## What the firmware implements, by clause (audit 2026-12-06)
 
@@ -59,7 +59,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-2 6.3 RC transmitter interrupt (cease) | yes | yes (TLA+; single-command C finding, fixed in #1559) |
 | 361-3 5.3 unconfirmed data | yes | TLA+ text-message send/receive model with loss, duplicate and reorder known answers |
 | 361-3 5.4 confirmed data | yes | TLA+ sender and receive models with known answers (findings) |
-| 361-3 5.6 UDP/IPv4 header compression | yes | no |
+| 361-3 5.6 UDP/IPv4 header compression | yes | yes (typed Lean round trip and C vectors) |
 | 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | TLA+ Defined Data text path, responses, retries and reassembly |
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
 | 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (T3 random-access model; PDU encoding is covered above) |
