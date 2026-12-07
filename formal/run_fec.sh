@@ -11,7 +11,8 @@ PATH=$HOME/.elan/bin:$PATH
 grep -v ' unsupported$' "$OUT/lean.txt" > /dev/null
 cc -std=c11 -O1 -ffunction-sections -fdata-sections -Icore -Ihal -Iinclude -I. -Wl,--gc-sections \
 	-o "$OUT/fec_vectors" formal/harness/fec_vectors.c core/dmr/fec/dmrFec.c core/dmr/fec/dmrCach.c \
-	core/dmr/call/dmr_lc.c ${EXTRA_SRC:-core/dmr/dmrData.c core/dmr/dmrDataService.c core/fec/trellis.c core/hotspot/dmrDataFrame.c core/dmr/trunk/t3_pdu.c} \
+	core/dmr/call/dmr_lc.c core/dmr/dmrPrivacy.c core/dmr/dmrAes.c core/dmr/ambe/ambeFec.c \
+	${EXTRA_SRC:-core/dmr/dmrData.c core/dmr/dmrDataService.c core/fec/trellis.c core/hotspot/dmrDataFrame.c core/dmr/trunk/t3_pdu.c} \
 	2> "$OUT/cc.log" || { cat "$OUT/cc.log"; exit 2; }
 "$OUT/fec_vectors" < "$OUT/lean.txt" > "$OUT/c.txt" 2> "$OUT/trellis.txt"
 grep -v ' unsupported$' "$OUT/c.txt" | awk '{print $1}' | sort | uniq -c > "$OUT/coverage.txt"

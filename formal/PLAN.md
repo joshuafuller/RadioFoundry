@@ -28,6 +28,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 19 | Hotspot RF call to network | TLA+ | 361-1 5.1, 7.1.3; 361-2 5.2 | `hotspotUplink.c`, `sfr.c`, `sfrRunner.c` | high | medium | done: split passes; SFR trunk breaks ordering, call closure and LC ownership; combined passes |
 | 20 | Channel, zone and VFO switching state | TLA+ | 361-1 5.1.4, 7.1.1, 9.3.1; 361-2 5.2.1.1, 7.1.1 | `radio_sm.c`, `dmr_call.c` | high | medium | done: target changes accepted during TX while the on-air LC keeps the old destination (C confirmed) |
 | 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed); fix keeps the second copy for burst F only (#1559) |
+| 22 | Privacy: PI header, AES/AMBE keystream, key/loss behavior, all-content policy | Lean + C + TLA+ | 361-1 6.2, 9.3.2, 9.3.6, B.1.1, B.3.8, B.3.12; FIPS 197; SP 800-38A | `dmrPrivacy.c`, `dmrAes.c`, `dmr_call.c`, `dmrData.c`, hotspot | high | medium | done: vectors agree; clear talker alias under BP/AES and clear GPS under BP (C confirmed) |
 | 13 | CSBK and MBC PDUs, including Tier III | Lean + C + TLA+ | 361-1 7.2/7.4; 361-2 7; 361-4 7 | `dmrData.c`, `dmrDataService.c`, `dmr_lc.c`, `t3_pdu.c` | high | high | done: typed round trips and ranges; 7,551 vectors agree; field-width mutant rejected; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 
@@ -42,6 +43,7 @@ diff or TLA+ model with mutants or a known-answer config.
 |---|---|---|
 | 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | yes (Lean/C vectors and decoder contracts, including RC Single Burst BPTC) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
+| 361-1 6.2, 9.3.2, 9.3.6, B.1.1/B.3.8/B.3.12 PI framing | yes (voice privacy, AES, hotspot) | yes for DT 0, BPTC, CRC/mask and EMB PI meaning; proprietary PI bytes, IV/OFB/AMBE contract proved against project docs and FIPS/NIST; all-content policy finding C confirmed |
 | 361-1 7.1 LC structure | yes | yes |
 | 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | yes (typed Lean round trips and ranges, C vectors, field-width control) |
 | 361-1 7.3 / D.2 idle message | not found | - |

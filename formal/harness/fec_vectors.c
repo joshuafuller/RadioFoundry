@@ -11,9 +11,16 @@
 #include "dmr/call/dmr_lc.h"
 #include "dmr/dmrData.h"
 #include "dmr/dmrDataService.h"
+#include "dmr/dmrAes.h"
+#include "dmr/dmrPrivacy.h"
+#include "dmr/ambe/ambeFec.h"
 #include "dmr/trunk/t3_pdu.h"
 #include "fec/trellis.h"
 #include "hotspot/dmrDataFrame.h"
+
+// Keep the production PI builder private: including its translation unit lets this harness call that static function
+// without adding a firmware API solely for a proof.
+#include "dmr/call/dmr_call.c"
 
 // The C's constants by the spec's names (DMR_TYPE_*, DMR_LCSS_*, and the sync patterns the code builds bursts with)
 struct named { const char *name; unsigned long long v; };
@@ -58,6 +65,25 @@ static void phex(const uint8_t *b, int n)
 {
 	for (int i = 0; i < n; i++)
 		printf("%02x", b[i]);
+}
+
+static int bit_at(const uint8_t *b, int n)
+{
+	return (b[n / 8] >> (7 - n % 8)) & 1;
+}
+
+static void bit_put(uint8_t *b, int n, int v)
+{
+	uint8_t mask = (uint8_t)(0x80u >> (n % 8));
+	if (v) b[n / 8] |= mask;
+	else b[n / 8] &= (uint8_t)~mask;
+}
+
+static void full_voice(const uint8_t voice[27], const uint8_t center[6], uint8_t burst[33])
+{
+	memset(burst, 0, 33);
+	for (int i = 0; i < 216; i++) bit_put(burst, i < 108 ? i : i + 48, bit_at(voice, i));
+	for (int i = 0; i < 48; i++) bit_put(burst, 108 + i, bit_at(center, i));
 }
 
 static void unpack_dibits(const uint8_t packed[25], uint8_t dibits[98])
@@ -127,9 +153,9 @@ static void record_decode(struct trellis_stats *stats, const uint8_t dibits[98],
 
 int main(void)
 {
-	char code[32], in[128], exp[128];
+	char code[32], in[1024], exp[1024];
 	struct trellis_stats stats[4] = {0};
-	while (scanf("%31s %127s %127s", code, in, exp) == 3) {
+	while (scanf("%31s %1023s %1023s", code, in, exp) == 3) {
 		unsigned long m = strtoul(in, NULL, 16);
 		printf("%s %s ", code, in);
 		if (!strcmp(code, "golay2008"))
@@ -195,6 +221,77 @@ int main(void)
 			dmrFecSlotTypeEncode((uint8_t)(m >> 4), (uint8_t)(m & 15), burst);
 			phex(burst, 33);
 			printf("\n");
+		} else if (!strcmp(code, "aes256")) {
+			uint8_t a[48], out[16];
+			aes256_ctx_t ctx;
+			hexbytes(in, a);
+			aes256Init(&ctx, a);
+			aes256Encrypt(&ctx, a + 32, out);
+			phex(out, 16);
+			putchar('\n');
+		} else if (!strcmp(code, "pi_header")) {
+			uint8_t a[9], out[12];
+			hexbytes(in, a);
+			s.cfg.tx_crypt_alg = a[0];
+			s.cfg.tx_crypt_key_id = a[1];
+			s.tx_mi = ((uint32_t)a[2] << 24) | ((uint32_t)a[3] << 16) | ((uint32_t)a[4] << 8) | a[5];
+			s.tx_target_used.id = ((uint32_t)a[6] << 16) | ((uint32_t)a[7] << 8) | a[8];
+			tx_pi_header(out);
+			phex(out, 12);
+			putchar('\n');
+		} else if (!strcmp(code, "pi_burst")) {
+			uint8_t a[10], pi[12], burst[33];
+			hexbytes(in, a);
+			s.cfg.tx_crypt_alg = a[1];
+			s.cfg.tx_crypt_key_id = a[2];
+			s.tx_mi = ((uint32_t)a[3] << 24) | ((uint32_t)a[4] << 16) | ((uint32_t)a[5] << 8) | a[6];
+			s.tx_target_used.id = ((uint32_t)a[7] << 16) | ((uint32_t)a[8] << 8) | a[9];
+			tx_pi_header(pi);
+			memset(burst, 0, sizeof(burst));
+			dmrFecBptcEncode(pi, burst);
+			dmrFecSlotTypeEncode(a[0], DMR_TYPE_PI_HEADER, burst);
+			uint64_t sync = 0xdff57d75df5dULL;
+			for (int i = 0; i < 48; i++) bit_put(burst, 108 + i, (int)((sync >> (47 - i)) & 1u));
+			phex(burst, 33);
+			putchar('\n');
+		} else if (!strcmp(code, "aes_iv")) {
+			uint8_t a[8], out[16];
+			hexbytes(in, a);
+			uint32_t mi = ((uint32_t)a[0] << 24) | ((uint32_t)a[1] << 16) | ((uint32_t)a[2] << 8) | a[3];
+			uint32_t sf = ((uint32_t)a[4] << 24) | ((uint32_t)a[5] << 16) | ((uint32_t)a[6] << 8) | a[7];
+			dmrAesIv(mi, sf, out);
+			phex(out, 16);
+			putchar('\n');
+		} else if (!strcmp(code, "aes_ks")) {
+			uint8_t a[49], out[DMR_AES_BURST_KS_BYTES];
+			aes256_ctx_t ctx;
+			hexbytes(in, a);
+			aes256Init(&ctx, a);
+			dmrAesBurstKeystream(&ctx, a + 32, a[48], out);
+			phex(out, sizeof(out));
+			putchar('\n');
+		} else if (!strcmp(code, "aes_voice")) {
+			uint8_t a[82], ks[DMR_AES_BURST_KS_BYTES], burst[33];
+			aes256_ctx_t ctx;
+			hexbytes(in, a);
+			aes256Init(&ctx, a);
+			dmrAesBurstKeystream(&ctx, a + 32, a[48], ks);
+			dmrAesApplyBurst(ks, a + 55, false);
+			full_voice(a + 55, a + 49, burst);
+			phex(burst, 33);
+			putchar('\n');
+		} else if (!strcmp(code, "privacy_anytone")) {
+			uint8_t a[30];
+			hexbytes(in, a);
+			dmrPrivacyApplyBurst(DMR_PRIVACY_ANYTONE_BP, (uint16_t)(a[0] << 8 | a[1]), a + 3, a[2], false);
+			phex(a + 3, 27);
+			putchar('\n');
+		} else if (!strcmp(code, "privacy_moto")) {
+			uint8_t a[30];
+			hexbytes(in, a);
+			dmrPrivacyApplyBurst(DMR_PRIVACY_MOTOROLA_BP, (uint16_t)(a[0] << 8 | a[1]), a + 3, a[2], false);
+			phex(a + 3, 27);
+			putchar('\n');
 		} else if (!strcmp(code, "udpc_encode") || !strcmp(code, "udpc_round")) {
 			uint8_t a[16], h[DMR_UDPC_HEADER_MAX];
 			hexbytes(in, a);

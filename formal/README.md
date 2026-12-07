@@ -76,6 +76,56 @@ and the rate 3/4 trellis.
 RS coefficient, the CRC-CCITT polynomial and inversion, the CRC-8 polynomial, the TACT and Hamming (17,12) polynomials)
 each made `run_fec.sh` fail.
 
+## DMR privacy (`lean/DmrFec/Privacy.lean`, `tla/Privacy.tla`)
+
+TS 102 361-1 V2.7.1 defines a PI header as Data Type 0 with BPTC(196,96), CRC-CCITT and mask `6969` in clauses 6.2,
+9.3.6, B.1.1, B.3.8 and B.3.12. It explicitly reserves the 80 privacy-information bits rather than defining their
+layout. The `PI` bit in the voice EMB is the pre-emption and power-control indicator of clause 9.3.2, not a privacy
+flag. The vectors therefore make only the framing and CRC claim against ETSI. The algorithm, key ID, MI, IV and AMBE
+keystream layout are RadioFoundry's documented DMRA contract (`docs/spec/dmr-voice.md` 5.1). AES-256 is checked against
+the FIPS 197 C.3 known answer, and its OFB construction follows NIST SP 800-38A 6.4.
+
+| Vector | Count | C checked |
+|---|---:|---|
+| PI payload and complete DT 0 air burst | 2 | the private `dmr_call.c` PI builder, CRC/mask, BPTC, slot type and BS data sync |
+| AES-256 block | 1 | `aes256Init`, `aes256Encrypt` |
+| MI to superframe IV | 4 | `dmrAesMiNext`, `dmrAesIv` |
+| OFB keystream, A-F | 24 | `dmrAesBurstKeystream` |
+| Three AMBE frames around voice sync / EMB centers | 2 | `dmrAesApplyBurst`; all 49 parameter bits, with the 48 center bits unchanged |
+| Basic-privacy voice paths | 2 | Motorola bit 48 stays clear; Anytone silence and parameter bits 24-43 all-zero stay clear, an adjacent frame changes |
+
+The existing 128 EMB vectors cover both values of clause 9.3.2's PI bit for every color code and LCSS. Privacy does
+not touch a burst's sync, EMB or slot type: its hook receives only the three 72-bit AMBE frames. The complete PI-burst
+vector separately checks Data Type 0 and its center sync. `run_fec.sh` agrees on all privacy rows and 137,638 rows in
+the combined lane. Seven mutants all fail: the PI mask, AES reduction polynomial, MI feedback, IV offset, OFB skip,
+AMBE parameter bit 48 and Anytone zeroed-frame exception.
+
+The TLA+ model covers LC privacy selection, PI key ID, PI loss, encrypted late entry, data privacy and both hotspot PI
+paths. A PI heard before late entry is attached only to an LC with the privacy service option. AES voice is played only
+after a PI header selecting our key; a missing PI or another key ID is dropped. Motorola BP encrypts packet data;
+Anytone BP and AES block it because they have no packet-data form. `hotspotSplit` / `hotspotSfr` preserve a PI header;
+the legacy simplex hotspot accepts and drops one as its documented non-privacy-capable behavior.
+
+| Config | Result |
+|---|---|
+| `PrivacyControl.cfg` (current C) | violates `AllContentCovered` in 13 states: basic privacy sends a talker-alias LC clear |
+| `PrivacyFixed.cfg` (suppress alias and GPS on every encrypted channel) | holds, 10,659 generated / 1,176 distinct states |
+| `PrivacyKnownAnswer.cfg` | violates `NoWrongAudio` in 276 generated / 131 distinct states by playing AES after a lost PI header |
+
+The control counterexample is present in C. An uncommitted host probe drove `dmr_call.c` through the simulated modem
+and decoded its transmitted embedded LCs:
+
+```
+basic: clear_alias_lc=2 clear_gps_lc=2
+aes: clear_alias_lc=4 clear_gps_lc=0
+```
+
+Thus the owner rule "encrypted channel = all content" is not met: talker alias goes clear under basic privacy and AES,
+and GPS goes clear under basic privacy. AES already suppresses GPS. Voice, packet data, LC addresses and control
+signalling have different protocol roles; this model's policy property covers the requested voice, packet data,
+talker-alias and GPS content only. It does not claim ETSI defines the proprietary privacy bytes, prove AMBE itself,
+or establish RF interoperability.
+
 ## Decoders (`harness/fec_decoders.c`)
 
 The minimum distances proved in Lean give each decoder a contract: correct every error up to t = (d-1)/2 bits, and
