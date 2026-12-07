@@ -10,6 +10,7 @@ import DmrFec.Rc
 import DmrFec.Trellis
 import DmrFec.Lc
 import DmrFec.T3Pdu
+import DmrFec.T3Rest
 import DmrFec.Csbk
 import DmrFec.UdpIp
 import DmrFec.DataPdu

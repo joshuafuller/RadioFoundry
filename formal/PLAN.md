@@ -45,6 +45,7 @@ Order now: every item above is done. Coverage of the rest of the implemented DMR
 | 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
 | 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; combiner output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use (contract note, not a finding) |
 | 25 | Conventional call remaining paths: Full-LC class, mixed privacy/late entry, call timers | Lean + C + TLA+ | 361-1 5.1.2, 7.1-7.1.3; 361-2 5.2, 7.1.1-7.2.1 | `dmr_lc.c`, `dmr_call.c` | high | low | done: 256 classifier vectors agree; late-entry pair, PI attach/resume and fade/reply timers hold; known answers fail |
+| 25 | Tier III remaining core paths: plans, system/auth/backoff, hunt/vote, service/data lifecycle | Lean + C + TLA+ | 361-4 6.2-6.7, Annex C-D | `t3_plan.c`, `t3_sys.c`, `t3_ms.c` | high | medium | done: 1,181 new C vectors agree; eight mutants rejected; control and Fixed hold in 28 states; known-answer vote mutant fails; no new deviation |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): packet data, BS/SFR/slot state, Tier III, hotspot, radio glue and modem engines.
 
@@ -85,3 +86,4 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
 | 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (random access, call grants/return, power save/voting, supplementary services and UDT ownership; pending access after stun is C confirmed; PDU encoding is covered above) |
 | 361-4 6.3-6.6 radio integration | yes (`radio_sm.c` Tier III tune/send/follow, packet data, ALS, stun/kill and emergency) | yes for the engine-to-radio glue (`RadioGlue.tla`); the existing pending-access stun deviation remains C confirmed |
+| 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | yes for every high-value core function: PDU fields, channel plans, system/auth/backoff, access, calls, hunt/vote and service/data lifecycle; product-only wrappers remain classified in `COVERAGE.md` |

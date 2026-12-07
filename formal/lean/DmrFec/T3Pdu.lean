@@ -104,6 +104,7 @@ def cdefLayout (op : Nat) : List Field :=
   (if op == 40 then [.zero 8] else [.zero 4, .bits 4]) ++
     [.zero 4, .zero 2] ++ fields [12, 10, 13, 10, 13]
 
+-- `cdef` includes the C `hz_split` inverse of `hertz` when emitting each frequency.
 def cdef (op cc chan txMHz txStep rxMHz rxStep : Nat) : List Nat :=
   let parms := [chan, txMHz, txStep, rxMHz, rxStep]
   appendCrc 0 ((128 + op) :: octets 9 (body (cdefLayout op) (if op == 40 then parms else cc :: parms)))
