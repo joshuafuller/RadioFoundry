@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+CSBK mask low bit	core/dmr/trunk/t3_pdu.h	0xA5A5u	0xA5A4u
+CCITT wrong polynomial	core/dmr/call/dmr_lc.c	^ 0x1021	^ 0x1020
+CRC appendix low octet first	core/dmr/trunk/t3_pdu.c	pdu[10] = (uint8_t)(crc >> 8);	pdu[10] = (uint8_t)crc;
+CRC check repeats high octet	core/dmr/trunk/t3_pdu.c	pdu[11] == (uint8_t)crc	pdu[11] == (uint8_t)(crc >> 8)
+Aloha version one bit short	core/dmr/trunk/t3_pdu.c	a->version = (uint8_t)get(&r, 3);	a->version = (uint8_t)get(&r, 2);
+Ack reason one bit short	core/dmr/trunk/t3_pdu.c	a->reason = (uint8_t)get(&r, 8);	a->reason = (uint8_t)get(&r, 7);
+Random Access options one bit short	core/dmr/trunk/t3_pdu.c	put(&w, 7, q->options);	put(&w, 6, q->options);
+Grant slot reversed	core/dmr/trunk/t3_pdu.c	g->slot == 2	g->slot == 1
+C_BCAST final field one bit short	core/dmr/trunk/t3_pdu.c	b->parms2 = get(&r, 24);	b->parms2 = get(&r, 23);
+CDEF fractional step ten times too large	core/dmr/trunk/t3_pdu.c	khz125 * 125u	khz125 * 1250u
+SYS_Parms model one bit late	core/dmr/trunk/t3_pdu.c	(slc >> 22) & 0x3u	(slc >> 21) & 0x3u
+UDT padding always zero	core/dmr/trunk/t3_pdu.c	memset(flat + len, fill,	memset(flat + len, 0,
+UDT CRC check repeats first octet	core/dmr/trunk/t3_pdu.c	flat[room + 1u] == (uint8_t)crc	flat[room] == (uint8_t)crc
