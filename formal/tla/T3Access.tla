@@ -6,10 +6,11 @@
 \* on_tscc/on_ack/on_ahoy, registered, finish, on_move and t3_ms_deregister.
 \* t3_pdu.c: t3_csbk_build/parse project C_ALOHA, C_RAND, C_ACKD/U, C_AHOY and C_MOVE onto their relevant fields.
 \* A queued transmit goes on air immediately here. Only responses to a received request are scheduled.
+\* The UDT scenario follows t3_ms.c udt_rx: a new header replaces an incomplete assembly.
 EXTENDS Naturals, FiniteSets
 CONSTANTS Scenario, Fix, Loss, Break, Limit
-VARIABLES f, ms, air, rx, tx
-vars == <<f, ms, air, rx, tx>>
+VARIABLES f, ms, air, rx, tx, udt
+vars == <<f, ms, air, rx, tx, udt>>
 
 NWait(n) == IF n = 14 THEN 15 ELSE IF n = 15 THEN 24 ELSE n
 Backoff(b) == <<1, 1, 2, 3, 4, 5, 8, 11, 15, 20, 26, 33, 41, 50, 70, 100>>[b + 1]
@@ -36,6 +37,8 @@ Init ==
            chosen |-> NoChoice, blocked |-> 0, eligible |-> TRUE,
            authSent |-> FALSE, authDue |-> FALSE, credited |-> "-", statusSent |-> FALSE,
            travel |-> 0]
+  /\ udt = [phase |-> 0, open |-> FALSE, owner |-> "-", service |-> "-",
+             need |-> 0, got |-> {}, delivered |-> FALSE, mixed |-> FALSE]
 
 Registration(s) == s \in {"reg", "dereg"}
 ServiceAllowed(s, fn) == fn = 0 \/ Registration(s) \/
@@ -154,7 +157,35 @@ Frame ==
                /\ air' = (air \ due) \cup Responses(ready, kind)
                /\ ms' = OnRx(sent, p)
                /\ f' = f + 1
-Next == Frame \/ (f > Limit /\ UNCHANGED vars)
+FrameStep == Frame /\ UNCHANGED udt
+
+UdtNext(u) == /\ udt' = u /\ UNCHANGED <<f, ms, air, rx, tx>>
+\* 6.5.1 and 6.6.4: one header owns its consecutive appended blocks. The
+\* known-answer break keeps A's first block when B's header replaces A.
+UdtStep ==
+  /\ Scenario = "udt" /\ udt.phase \in 0..4
+  /\ CASE udt.phase = 0 ->
+            UdtNext([udt EXCEPT !.phase = 1, !.open = TRUE, !.owner = "A",
+                                  !.service = "short", !.need = 2, !.got = {}])
+       [] udt.phase = 1 -> UdtNext([udt EXCEPT !.phase = 2, !.got = {"A1"}])
+       [] udt.phase = 2 ->
+            UdtNext([udt EXCEPT !.phase = 3, !.open = TRUE, !.owner = "B",
+                                  !.service = "dgna", !.need = 2,
+                                  !.got = IF Break THEN @ ELSE {}])
+       [] udt.phase = 3 ->
+            LET g == udt.got \cup {"B1"}
+            IN UdtNext([udt EXCEPT !.phase = 4, !.got = g,
+                                     !.delivered = Cardinality(g) = 2,
+                                     !.mixed = @ \/ (Cardinality(g) = 2 /\ "A1" \in g)])
+       [] udt.phase = 4 ->
+            LET g == udt.got \cup {"B2"}
+            IN UdtNext([udt EXCEPT !.phase = 5, !.open = FALSE, !.got = g,
+                                     !.delivered = TRUE,
+                                     !.mixed = @ \/ "A1" \in g])
+
+Next == (IF Scenario = "udt" THEN UdtStep ELSE FrameStep) \/
+        (Scenario # "udt" /\ f > Limit /\ UNCHANGED vars) \/
+        (Scenario = "udt" /\ udt.phase = 5 /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
 \* 6.2.1.1.1-.3: "An MS shall not choose a slot for random access unless ... invited";
@@ -184,4 +215,6 @@ ControlCompletes == f <= Limit \/ (ms.site = 2 /\ ms.reg /\ ms.authSent /\ ms.re
 ExhaustionReported == f <= Limit \/ (ms.tries = 6 /\ ms.result = "no-answer")
 \* 6.4.6: "If the acknowledgement is received, the MS shall complete the switch off or change of network."
 DeregCompletes == f <= Limit \/ (ms.off /\ ms.credited = "dereg")
+\* 6.5.1.1-.3: an accepted UDT contains only the blocks following its own header.
+UdtAssemblyCoherent == ~udt.mixed
 ====

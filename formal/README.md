@@ -911,6 +911,58 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-T3CallsBreak -config T3CallsBreak.cfg T3Calls
 ```
 
+## Tier III supplementary services
+
+The supplementary scenarios extend `T3Calls.tla` with the implemented stun/revive/kill, DGNA, Ambient Listening,
+status/poll and diversion paths in `t3_ms.c`; `T3Access.tla` now follows `udt_rx` when a second UDT header replaces
+an incomplete first transfer. The control abstraction includes the queued answer and user-access scheduler ordering.
+
+The properties use TS 102 361-4 6.4.9.0-.2.2 (stun/revive eligibility, responses and optional TSCC authentication),
+6.4.10.0-.2 (authenticated permanent kill), 6.5.1.1-.3 (one header and its consecutive UDT blocks), 6.6.2.6.2-.5
+(ALS invitation, matching grant and lifetime), 6.6.4 (UDT short data), 6.6.6.1-.2 (individual and talkgroup status,
+including polling), 6.6.7 (diversion) and 6.6.8.1-.3.6 (atomic DGNA replacement and acknowledgement). Clause
+6.6.2.6.3 explicitly does not prescribe whether the called MS indicates ALS to its user, so the model imposes no
+display or alert rule.
+
+| Config | TLC result |
+|---|---|
+| `T3CallsSuplControl.cfg` | `StunBlocksUserTx` fails. A status access already waiting when the stun arrives transmits after the stun acknowledgement. |
+| `T3CallsSuplFixed.cfg` | Pass, 37 distinct states. Block the pending user access while stunned. |
+| `T3CallsSuplBreak.cfg` | Known answer. Applying a stun after a bad TSCC challenge response violates `AuthenticatedChanges` in three states. |
+| `T3AccessUdtControl.cfg` | Pass, 6 distinct states. A new header drops the incomplete prior owner before its blocks are accepted. |
+| `T3AccessUdtFixed.cfg` | Pass, 6 distinct states. The strict owner-reset rule is already the C behavior on this trace. |
+| `T3AccessUdtBreak.cfg` | Known answer. Retaining the first transfer's block across a second header violates `UdtAssemblyCoherent` in five states. |
+
+### Finding: a pending user access continues after stun
+
+The control trace starts an individual status request, receives an applicable unauthenticated stun from STUNI, sends
+the required `C_ACKU(Message_Accepted)`, then sends the pending status `C_RAND` while `stunned` remains true.
+Section 6.4.9.0 says a stunned MS may not request or receive user-initiated services. The engine rejects new requests
+in `may_ask`, but `t3_ms_slot` continues an access already in `ax` because its scheduler does not test `stunned`.
+
+`formal/probes/t3_stun_pending_access.c` runs the same ordering against the unmodified C. Its expected failing output is:
+
+```text
+PROBE stun-pending-access: stunned=1 stun_ack=1 user_status_after_stun=1
+FAIL: stunned MS transmitted a pending user service request
+```
+
+The fixed switch is a model rule, not a firmware patch. The other control scenarios preserve the required ACK/NACK,
+authenticate protected commands when K is configured, keep kill across a modeled reboot, replace DGNA only after a
+complete valid transfer, bound ALS keying to the accepted caller and timer, and correlate diversion completion. The
+checks end at complete PDU/UDT and scheduler events; they do not prove RF timing, UI indication, settings-flash
+failure behavior or interoperability.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3CallsSuplControl -config T3CallsSuplControl.cfg T3Calls
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3CallsSuplFixed -config T3CallsSuplFixed.cfg T3Calls
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3AccessUdtControl -config T3AccessUdtControl.cfg T3Access
+```
+
 ## Hotspot network stream
 
 [`HotspotNet.tla`](tla/HotspotNet.tla) follows `mmdvm_frame`, `dmr_data`, and the ACK/NAK dispatch, split

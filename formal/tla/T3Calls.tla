@@ -1,9 +1,10 @@
 ---- MODULE T3Calls ----
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
-\* One Tier III MS, abstracted at complete CSBK and timer events.
+\* One Tier III MS, abstracted at complete CSBK, UDT and timer events.
 \* t3_ms.c: wants_grant, on_grant, follow, just_left, same_call, return_to_tscc,
-\* ps_wake, ps_frame, ps_may_sleep, vote_end, t3_ms_wants_group and t3_ms_end_call.
+\* ps_wake, ps_frame, ps_may_sleep, vote_end, on_status, on_tscc_auth, on_ahoy,
+\* dgna_done, diverted, t3_ms_wants_group, t3_ms_als_tx and t3_ms_end_call.
 EXTENDS FiniteSets, Naturals
 CONSTANTS Scenarios, Fix, Break
 
@@ -25,15 +26,26 @@ CallOf(g) == [kind |-> g.kind, dst |-> g.dst, src |-> g.src, chan |-> g.chan,
 NoLeft == [dst |-> "-", chan |-> 0, slot |-> 0]
 Access(active, kind, dst, result) ==
   [active |-> active, kind |-> kind, dst |-> dst, result |-> result]
+NoSupl(s) ==
+  [stunned |-> FALSE, killed |-> FALSE, durable |-> FALSE,
+   userPending |-> s = "stun", userTx |-> FALSE,
+   auth |-> "-", badAuth |-> FALSE, expected |-> "-", reply |-> "-",
+   dgna |-> {}, dgnaStage |-> 0, badDgna |-> FALSE,
+   alsReady |-> FALSE, alsCaller |-> "-", alsUntil |-> 0, now |-> 0,
+   keyed |-> FALSE, keyedCaller |-> "-",
+   status |-> 0, divert |-> "-"]
 
 VARIABLES scenario, phase, mode, awake, ownFrame, vote, access, call, left,
           maint, tx, endPending, clearSeen, retunes,
           badAccess, badPrivate, badTx, badMiss, badPower, badLate,
-          badSame, badBroadcast, badVote
+          badSame, badBroadcast, badVote, supl
 vars == <<scenario, phase, mode, awake, ownFrame, vote, access, call, left,
           maint, tx, endPending, clearSeen, retunes,
           badAccess, badPrivate, badTx, badMiss, badPower, badLate,
-          badSame, badBroadcast, badVote>>
+          badSame, badBroadcast, badVote, supl>>
+coreVars == <<mode, awake, ownFrame, vote, access, call, left, maint, tx,
+              endPending, clearSeen, retunes, badAccess, badPrivate, badTx,
+              badMiss, badPower, badLate, badSame, badBroadcast, badVote>>
 
 InitiallyFollowing(s) == s \in {"return", "disconnect", "timeout", "same"}
 InitialCall(s) ==
@@ -61,6 +73,7 @@ Init ==
   /\ badAccess = FALSE /\ badPrivate = FALSE /\ badTx = FALSE
   /\ badMiss = FALSE /\ badPower = FALSE /\ badLate = FALSE
   /\ badSame = FALSE /\ badBroadcast = FALSE /\ badVote = FALSE
+  /\ supl = NoSupl(scenario)
 
 WantsGroup(g) ==
   g.dst \in {GroupA, GroupB} \/ g.dst = AllCall \/ g.emergency
@@ -255,8 +268,89 @@ Broadcast ==
   /\ scenario = "broadcast" /\ phase = 0
   /\ GrantStep(Grant("broadcast", AllCall, Other, 1, FALSE, FALSE))
 
-Step == Control \/ GrantMismatch \/ ReturnPath \/ Disconnect \/ Timeout \/
-        LateEntry \/ Emergency \/ PrivateCalls \/ PowerSave \/ Vote \/ Same \/ Broadcast
+Put(exp, rep) == [supl EXCEPT !.expected = exp, !.reply = rep]
+SuplNext(s) ==
+  /\ supl' = s
+  /\ phase' = phase + 1
+  /\ UNCHANGED <<scenario, coreVars>>
+
+\* 6.4.9: current C leaves a pending user access live after taking a stun.
+StunService ==
+  /\ scenario = "stun" /\ phase \in 0..4
+  /\ CASE phase = 0 -> SuplNext([Put("message-accepted", "message-accepted") EXCEPT !.stunned = TRUE])
+       [] phase = 1 -> SuplNext(supl) \* the queued stun acknowledgement goes first
+       [] phase = 2 ->
+            LET sent == ~supl.stunned \/ ~Fix IN
+            SuplNext([supl EXCEPT !.userTx = @ \/ (supl.userPending /\ sent)])
+       [] phase = 3 -> SuplNext([Put("message-accepted", "message-accepted") EXCEPT !.stunned = FALSE])
+       [] phase = 4 -> SuplNext([supl EXCEPT !.userTx = @ \/ supl.userPending])
+
+\* 6.4.9.2 and 6.4.10: K is configured, so the command cannot act before a valid TSCC response.
+AuthenticatedControl ==
+  /\ scenario = "auth" /\ phase \in 0..4
+  /\ CASE phase = 0 -> SuplNext([Put("challenge", "challenge") EXCEPT !.auth = "stun"])
+       [] phase = 1 ->
+            SuplNext([Put("recipient-refused", "recipient-refused") EXCEPT
+                       !.stunned = IF Break THEN TRUE ELSE @,
+                       !.badAuth = @ \/ Break])
+       [] phase = 2 -> SuplNext([Put("ms-accepted", "ms-accepted") EXCEPT !.stunned = TRUE])
+       [] phase = 3 -> SuplNext([Put("challenge", "challenge") EXCEPT !.auth = "revive"])
+       [] phase = 4 -> SuplNext([Put("ms-accepted", "ms-accepted") EXCEPT !.stunned = FALSE])
+
+KillService ==
+  /\ scenario = "kill" /\ phase \in 0..3
+  /\ CASE phase = 0 -> SuplNext([Put("challenge", "challenge") EXCEPT !.auth = "kill"])
+       [] phase = 1 ->
+            SuplNext([Put("ms-accepted", "ms-accepted") EXCEPT !.killed = TRUE, !.durable = TRUE])
+       [] phase = 2 -> SuplNext([supl EXCEPT !.killed = supl.durable]) \* reboot
+       [] phase = 3 -> SuplNext(Put("-", "-")) \* killed: an AI revive is ignored
+
+\* 6.6.8: the list changes only after the authority's complete, CRC-valid UDT.
+DgnaService ==
+  /\ scenario = "dgna" /\ phase \in 0..3
+  /\ CASE phase = 0 -> SuplNext([supl EXCEPT !.dgnaStage = 1, !.expected = "ms-accepted", !.reply = "-"])
+       [] phase = 1 ->
+            SuplNext([supl EXCEPT !.dgnaStage = 2,
+                       !.dgna = IF Break THEN {GroupA} ELSE @,
+                       !.badDgna = @ \/ Break])
+       [] phase = 2 ->
+            SuplNext([supl EXCEPT !.dgnaStage = 0, !.dgna = {GroupA, GroupB}, !.reply = "ms-accepted"])
+       [] phase = 3 -> SuplNext(supl) \* a non-DGNA UDT cannot change the assignment
+
+\* 6.6.2.6: only the matching private grant inside T_ALS_REQUEST_LIFE_SPAN keys the called MS.
+AlsService ==
+  /\ scenario = "als" /\ phase \in 0..5
+  /\ CASE phase = 0 -> SuplNext(supl) \* a grant without the preceding ALS AHOY
+       [] phase = 1 ->
+            SuplNext([Put("message-accepted", "message-accepted") EXCEPT
+                       !.alsReady = TRUE, !.alsCaller = Other, !.alsUntil = 5, !.now = 1])
+       [] phase = 2 -> SuplNext(supl) \* a different caller's grant
+       [] phase = 3 -> SuplNext([supl EXCEPT !.now = 2])
+       [] phase = 4 ->
+            SuplNext([supl EXCEPT !.keyed = supl.alsReady /\ supl.now < supl.alsUntil,
+                       !.keyedCaller = Other])
+       [] phase = 5 -> SuplNext([supl EXCEPT !.now = 5, !.keyed = FALSE, !.keyedCaller = "-"])
+
+\* 6.6.6: individual status and polling are answered; a talkgroup status is not.
+StatusService ==
+  /\ scenario = "status" /\ phase \in 0..2
+  /\ CASE phase = 0 -> SuplNext([Put("ms-accepted", "ms-accepted") EXCEPT !.status = 7])
+       [] phase = 1 -> SuplNext(Put("poll-accepted:7", "poll-accepted:7"))
+       [] phase = 2 -> SuplNext([Put("-", "-") EXCEPT !.status = 8])
+
+\* 6.6.7: unrelated signalling cannot complete a diversion request.
+DivertService ==
+  /\ scenario = "divert" /\ phase \in 0..2
+  /\ CASE phase = 0 -> SuplNext([supl EXCEPT !.divert = "pending:B"])
+       [] phase = 1 -> SuplNext(supl)
+       [] phase = 2 -> SuplNext([Put("accepted", "accepted") EXCEPT !.divert = "B"])
+
+CoreStep ==
+  (Control \/ GrantMismatch \/ ReturnPath \/ Disconnect \/ Timeout \/ LateEntry \/
+   Emergency \/ PrivateCalls \/ PowerSave \/ Vote \/ Same \/ Broadcast) /\ UNCHANGED supl
+SuplStep == StunService \/ AuthenticatedControl \/ KillService \/ DgnaService \/
+            AlsService \/ StatusService \/ DivertService
+Step == CoreStep \/ SuplStep
 Spec == Init /\ [][Step]_vars /\ WF_vars(Step)
 
 \* 6.6.1.5.1 and 6.6.2.2.1-.2: a grant that matures an outstanding service is for that request.
@@ -279,4 +373,19 @@ SameGrantStable == badSame = FALSE
 BroadcastReceiveOnly == badBroadcast = FALSE
 \* 6.7.1.3: VOTE_BLK contains no call setup while the MS samples the adjacent TSCC.
 VoteWindowQuiet == badVote = FALSE
+\* 6.4.9.0: no user-initiated service may be requested while stunned.
+StunBlocksUserTx == ~(supl.stunned /\ supl.userTx)
+\* 6.4.9.2.2 and 6.4.10.2: a failed TSCC challenge response changes no protected state.
+AuthenticatedChanges == ~supl.badAuth
+\* 6.4.10.0: kill survives reboot and no AI message revives it.
+KillPermanent == supl.durable => supl.killed
+\* 6.6.8.1 and 6.6.8.3.6: an incomplete DGNA transfer cannot partially replace the list.
+DgnaAtomic == ~supl.badDgna
+\* 6.6.2.6.2-.5: the matching accepted caller and unexpired timer bound automatic TX.
+AlsKeyConditions == supl.keyed =>
+                    supl.alsReady /\ supl.keyedCaller = supl.alsCaller /\ supl.now < supl.alsUntil
+\* 6.4.9-.10, 6.6.2.6, 6.6.6 and 6.6.8: responses use the reason required for this request.
+RequiredResponse == supl.expected = "-" \/ supl.reply = supl.expected \/ supl.dgnaStage # 0
+\* 6.6.7: only completion of this request installs its destination.
+DiversionMatches == supl.divert \in {"-", "pending:B", "B"}
 ====
