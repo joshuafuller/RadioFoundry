@@ -252,9 +252,30 @@ def main : IO Unit := do
     let (e, a, o) := gpsRead pdu
     IO.println s!"gps_encode {gpsArgs err lat lon} {hexBytes pdu}"
     IO.println s!"gps_decode {hexBytes pdu} 01{gpsArgs e (gpsCoord 24 gpsLatSpan a) (gpsCoord 25 gpsSpan o)}"
+  -- Part 2 supplementary-service CSBKs and Part 1 BS_Dwn_Act. The same typed fields are proved in Csbk.lean.
+  let csbkWords := fun xs => hexBytes (xs.flatMap (T3Pdu.octets 4))
+  let mut csbkIds := [(0, 1), (1, 0xffffff), (0x010203, 0xfdfefd), (0xffffff, 0x7fffff)]
+  for _ in List.range 32 do
+    let (r, s) := randBytes seed 6
+    seed := s
+    csbkIds := csbkIds.concat (T3Pdu.uint (r.take 3), T3Pdu.uint (r.drop 3))
+  for etsi in [false, true] do
+    for (dst, src) in csbkIds do
+      let args := csbkWords [if etsi then 1 else 0, dst, src]
+      IO.println s!"csbk_radio {args} {hexBytes (Csbk.wire (Csbk.radioRequest etsi dst src))}"
+      if dst != 0 && dst != src then
+        IO.println s!"csbk_radio_answer {args} {hexBytes (Csbk.wire (Csbk.radioAnswer etsi dst src))}"
+  for (dst, src) in csbkIds do
+    IO.println s!"csbk_call_alert {csbkWords [dst, src]} {hexBytes (Csbk.wire (Csbk.callAlert true src dst))}"
+    for group in [false, true] do
+      for fid in [0, 0x10, 0xff] do
+        let args := csbkWords [if group then 1 else 0, fid, dst, src]
+        IO.println s!"csbk_emergency {args} {hexBytes (Csbk.wire (Csbk.emergency group fid dst src))}"
+  for src in [0, 1, 0x010203, 0x7fffff, 0xffffff] do
+    IO.println s!"csbk_bs_activation {csbkWords [src]} {hexBytes (Csbk.wire (Csbk.bsActivation src))}"
   -- Tier III vectors carry API values as fixed-width words and PDU bytes as transmitted.
   let t3words := fun xs => hexBytes (xs.flatMap (T3Pdu.octets 4))
-  let csbkWords := fun (xs : List Nat) => t3words (T3Pdu.uint (xs.take 4) :: xs.drop 4)
+  let t3CsbkWords := fun (xs : List Nat) => t3words (T3Pdu.uint (xs.take 4) :: xs.drop 4)
   let mut t3seed := 0x36104
   let edges := fun (bounds : List (Nat × Nat)) =>
     let lo := bounds.map Prod.fst
@@ -270,8 +291,8 @@ def main : IO Unit := do
     return (values, state)
   let emitCsbk := fun op lb xs => do
     let pdu := T3Pdu.csbk op lb xs
-    let args := csbkWords ([op, lb, 0, 0] ++ xs)
-    let decoded := csbkWords (T3Pdu.readCsbk pdu)
+    let args := t3CsbkWords ([op, lb, 0, 0] ++ xs)
+    let decoded := t3CsbkWords (T3Pdu.readCsbk pdu)
     IO.println s!"t3_csbk_build {args} {hexBytes pdu}"
     IO.println s!"t3_csbk_round {args} {decoded}"
     IO.println s!"t3_csbk_parse {hexBytes pdu} {decoded}"

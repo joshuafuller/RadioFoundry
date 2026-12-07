@@ -10,6 +10,7 @@
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/dmrData.h"
+#include "dmr/dmrDataService.h"
 #include "dmr/trunk/t3_pdu.h"
 #include "fec/trellis.h"
 #include "hotspot/dmrDataFrame.h"
@@ -37,6 +38,18 @@ static int hexbytes(const char *s, uint8_t *out)
 	for (; s[0] && s[1]; s += 2) {
 		char b[3] = {s[0], s[1], 0};
 		out[n++] = (uint8_t)strtoul(b, NULL, 16);
+	}
+	return n;
+}
+
+static int hexwords(const char *s, uint32_t *out, int max)
+{
+	int n = 0;
+	while (strlen(s) >= 8 && n < max) {
+		char word[9] = {0};
+		memcpy(word, s, 8);
+		out[n++] = (uint32_t)strtoul(word, NULL, 16);
+		s += 8;
 	}
 	return n;
 }
@@ -365,6 +378,38 @@ int main(void)
 				printf("%x", metric);
 		}
 		puts((clean || single) ? exp : "");
+	} else if (!strncmp(code, "csbk_", 5)) {
+		uint32_t a[4] = {0};
+		uint8_t pdu[10] = {0};
+		dmrBurst_t burst = {0};
+		hexwords(in, a, 4);
+		if (!strcmp(code, "csbk_radio") || !strcmp(code, "csbk_radio_answer")) {
+			dmrDataBuildRadioCheck(a[1], a[2], a[0] != 0, pdu);
+			if (!strcmp(code, "csbk_radio"))
+				dmrDataBuildCSBK(pdu, &burst);
+			else if (!dmrDataBuildCSBKAnswer(pdu, a[1], &burst))
+				puts("rejected");
+		} else if (!strcmp(code, "csbk_call_alert")) {
+			pdu[0] = 0x80 | DMR_CSBKO_CALL_ALERT;
+			pdu[1] = DMR_FID_ETSI;
+			pdu[4] = (uint8_t)(a[0] >> 16); pdu[5] = (uint8_t)(a[0] >> 8); pdu[6] = (uint8_t)a[0];
+			pdu[7] = (uint8_t)(a[1] >> 16); pdu[8] = (uint8_t)(a[1] >> 8); pdu[9] = (uint8_t)a[1];
+			if (!dmrDataBuildCSBKAnswer(pdu, a[0], &burst))
+				puts("rejected");
+		} else if (!strcmp(code, "csbk_emergency")) {
+			dmrDataBuildEmergencyAlarm(a[2], a[3], a[0] != 0, (uint8_t)a[1], pdu);
+			dmrDataBuildCSBK(pdu, &burst);
+		} else if (!strcmp(code, "csbk_bs_activation")) {
+			dmr_csbk_bs_activation(a[0], burst.payload);
+			burst.length = 12;
+		} else {
+			puts("unsupported");
+			continue;
+		}
+		if (burst.length) {
+			phex(burst.payload, burst.length);
+			putchar('\n');
+		}
 	} else if (!strncmp(code, "t3_", 3)) {
 		if (strstr(code, "_finding") && !getenv("T3_FINDINGS")) {
 			puts("unsupported");
