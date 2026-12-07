@@ -11,7 +11,7 @@ PATH=$HOME/.elan/bin:$PATH
 grep -v ' unsupported$' "$OUT/lean.txt" > /dev/null
 cc -std=c11 -O1 -Icore -Ihal -Iinclude -I. -o "$OUT/fec_vectors" formal/harness/fec_vectors.c \
 	core/dmr/fec/dmrFec.c core/dmr/fec/dmrCach.c core/dmr/call/dmr_lc.c ${EXTRA_SRC:-core/dmr/dmrData.c core/fec/trellis.c core/hotspot/dmrDataFrame.c} 2> "$OUT/cc.log" || { cat "$OUT/cc.log"; exit 2; }
-"$OUT/fec_vectors" < "$OUT/lean.txt" > "$OUT/c.txt"
+"$OUT/fec_vectors" < "$OUT/lean.txt" > "$OUT/c.txt" 2> "$OUT/trellis.txt"
 grep -v ' unsupported$' "$OUT/c.txt" | awk '{print $1}' | sort | uniq -c > "$OUT/coverage.txt"
 # Every SYNC pattern of table 9.2 must appear in the C (the burst builders keep their own copies)
 for p in $(awk '$1 == "sync" {print toupper($3)}' "$OUT/lean.txt"); do
@@ -25,7 +25,7 @@ for c in $(grep -rhoiE "0x[57DF]{12}" core/dmr core/hotspot drivers/modem | cut 
 	case " $SPEC_SYNC " in *" $c "*) ;; *) echo "DISAGREE: 0x$c looks like a sync pattern and is not in table 9.2"; exit 1;; esac
 done
 if diff <(grep -v unsupported "$OUT/c.txt") <(grep -Ff <(grep -v unsupported "$OUT/c.txt" | awk '{print $1" "$2" "}') "$OUT/lean.txt") > "$OUT/diff.txt"; then
-	echo "agree: $(grep -vc unsupported "$OUT/c.txt") vectors"; cat "$OUT/coverage.txt"
+	echo "agree: $(grep -vc unsupported "$OUT/c.txt") vectors"; cat "$OUT/coverage.txt" "$OUT/trellis.txt"
 else
 	echo "DISAGREE: $(grep -c '^<' "$OUT/diff.txt") vectors"; head -20 "$OUT/diff.txt"; exit 1
 fi

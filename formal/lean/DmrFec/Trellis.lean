@@ -45,6 +45,36 @@ def trellisEncode (octets : List Nat) : List Nat := Id.run do
     state := next
   return trellisTxOrder.map fun i => enc[i]!
 
+private def branch (state tribit : Nat) : Nat :=
+  let (a, b) := trellisConstellation[trellisPoints[state]![tribit]!]!
+  4 * a + b
+
+private def bitDistance (a b : Nat) : Nat :=
+  let x := a ^^^ b
+  x % 2 + (x >>> 1) % 2 + (x >>> 2) % 2 + (x >>> 3) % 2
+
+/-- Closest terminated path by hard-bit Hamming distance. Zero tests exact code membership;
+B.2.4 specifies the code, not a decision metric for the decoder. -/
+def trellisDistance (dibits : Array Nat) : Nat := Id.run do
+  let mut raw := Array.replicate 98 0
+  for (i, j) in trellisTxOrder.zipIdx do
+    raw := raw.set! i dibits[j]!
+  let distances := (List.range 16).toArray.map fun rx =>
+    (List.range 64).toArray.map fun k => bitDistance rx (branch (k / 8) (k % 8))
+  let mut cost := #[0, 197, 197, 197, 197, 197, 197, 197]
+  for t in List.range 49 do
+    let d := distances[4 * raw[2 * t]! + raw[2 * t + 1]!]!
+    cost := (List.range (if t == 48 then 1 else 8)).toArray.map fun x =>
+      (List.range 8).foldl (fun best s => min best (cost[s]! + d[8 * s + x]!)) 197
+  return cost[0]!
+
+/-- A split changes at least two bits; a reunion changes at least one more. Both change at
+least one dibit, regardless of what the paths do in between. -/
+theorem trellis_split_join : (List.range 8).all (fun a => (List.range 8).all fun b =>
+    a == b || (List.range 8).all (fun k => bitDistance (branch k a) (branch k b) >= 2 &&
+      branch a k != branch b k)) = true := by
+  native_decide
+
 /-- Every state/tribit entry has a valid point and its unique successor is the tribit. -/
 theorem trellis_fsm : (List.range 8).all (fun state => (List.range 8).all fun tribit =>
     match trellisStep state tribit with
@@ -62,5 +92,8 @@ theorem trellis_single_dibit_collision :
     let b := trellisEncode (0x40 :: List.replicate 17 0)
     ((a.zip b).zipIdx.filter fun ((x, y), _) => x != y) = [((0, 3), 0), ((0, 2), 26)] := by
   native_decide
+
+theorem trellis_collision_detectable :
+    trellisDistance ((trellisEncode (List.replicate 18 0)).toArray.set! 0 3) = 1 := by native_decide
 
 end DmrFec

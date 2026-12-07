@@ -85,7 +85,7 @@ checked here, is that the host already fills network gaps before they reach the 
 
 ## Mutation testing
 
-Each mutant is one change to the C. The run restores the file afterwards. A mutant is killed when the Lean vectors
+Each mutant is one change to a disposable copy of the C. A mutant is killed when the Lean vectors
 (`run_fec.sh`) or the decoder contracts (`fec_decoders`) fail. The unmutated baseline passes both.
 
 | Mutant | Killed by |
@@ -151,17 +151,32 @@ neither the voice LC nor an alias LC at the alias-to-voice switches.
 | Clause | Vectors | What is checked |
 |---|---:|---|
 | B.3.9 | 120 | `dmrDataCRC32`, three inputs at each length from 1 to 40 octets |
+| B.3.9, B.3.12, 9.2.3/8/16 | 210 | Last data PDU at all three rates, 99 confirmed and 111 unconfirmed |
+| B.3.9, 9.2.5 | 16 | Selective response data PDU with its CRC-32 |
+| B.3.9, 9.2.12 | 25 | Last rate 1/2 data PDU from the defined short-data text builder |
 | B.3.10, B.3.12 table B.21 | 384 raw, 384 masked | `dmrDataCRC9` at every serial number for each of the 10-, 16-, and 22-octet block sizes |
 | B.3.13, B.3.12 table B.21, B.2.2.2 | 16 encode, 2,048 decode | Every command through `dmrFecRcInfo` and every 11-bit word through `dmrFecRcInfoDecode` |
 
-CRC-32 fills each word high octet first and feeds the division low octet first (figures B.8AA and B.8B). Odd test
-inputs complete the last word with a zero in its low octet. The comparison is of the polynomial remainder, before
-the message CRC is serialized. The CRC-9 harness XORs with the firmware's rate mask constants. It does not exercise
-packet assembly. The RC comparison stops at the 11-bit information word, before Hamming coding and interleaving.
+CRC-32 fills each word high octet first and feeds the division low octet first (figures B.8AA and B.8B). Odd
+raw-CRC test inputs complete the last word with a zero in its low octet. The remainder is not in PDU order yet.
+Section 8.2.2.0 puts the four CRC octets after data and padding in the last block. Sections 9.2.3, 9.2.8, and
+9.2.16 keep that layout at all rates, and 9.0 describes PDU order before interleaving. The B.3.9 sentence before
+Figure B.8C says less significant octets appear first, and the figure's bit ranges run `b7..b0`, `b15..b8`,
+`b23..b16`, `b31..b24`. The figure's confusing `3rd` through `0th` labels are not ascending wire indices.
+Thus remainder `12345678` is serialized as `78 56 34 12`, not `12 34 56 78` or `34 12 78 56`.
+
+B.3.12 leaves the message CRC unmasked. In confirmed blocks B.3.10 includes the serialized CRC-32 in the last
+block's CRC-9, and table B.21 masks that CRC-9. The last-PDU vectors compare every payload octet against the real
+builders, including the confirmed serial number and masked CRC-9. They span one to three blocks, zero and nonzero
+padding, and odd and even payload lengths. For example, the one-octet `01` rate 1/2 unconfirmed payload has
+remainder `4f576811` and last PDU `01000000000000001168574f` in both Lean and C. All 251 CRC trailer vectors
+agree. These are PDU octets before FEC, not four contiguous octets in the modulated burst.
 
 The Lean proof checks that undoing the CRC-9 inversion makes the codeword divisible by the generator for every
-nine-bit message. No differences were found in the vectors. Flipping bit 0 of the Lean RC mask made 48 vectors
-disagree. `formal/mutate.sh formal/mutants/crc.tsv` killed all nine C mutants.
+nine-bit message. The RC comparison stops at the 11-bit information word, before Hamming coding and interleaving.
+Flipping bit 0 of the Lean RC mask made 48 vectors disagree. `formal/mutate.sh formal/mutants/crc.tsv` killed all
+11 C mutants, including both new trailer-order mutants.
+
 ## Rate 3/4 trellis
 
 `DmrFec/Trellis.lean` models TS 102 361-1 V2.7.1 B.2.4, figures B.7/B.8 and tables B.6–B.10, with the dibit values
@@ -176,26 +191,39 @@ the MS sync with BS data sync. A separate host check with split duplex enabled m
 196 bits, BS data sync, and slot type. The hotspot table comments miscite B.7/B.8/B.9 for interleave/FSM/constellation. The
 tables are B.9/B.7/B.8 respectively, and their contents agree with the model.
 
-| Decode input | Recovered on each C path |
-|---|---:|
-| Clean | 503 / 503 |
-| One dibit substituted, all three alternatives | 101,990 / 147,882 (68.97%) |
-| One bit flipped within a dibit (subset, gating) | 98,588 / 98,588 |
-| Both bits flipped within a dibit (subset, finding) | 3,402 / 49,294 |
-| Two distinct dibits substituted (sampled) | 4,416 / 10,060 (43.90%) |
-| Three distinct dibits substituted (sampled) | 2,609 / 10,060 (25.93%) |
+| Decode input | Recovered on both paths | Wrong, detectable (metric > 0) | Wrong, another codeword (metric 0) |
+|---|---:|---:|---:|
+| Clean | 503 / 503 | 0 | 0 |
+| One bit flipped in one dibit | 98,588 / 98,588 | 0 | 0 |
+| Both bits flipped in one dibit | 3,402 / 49,294 | 45,892 | 0 |
+| Two distinct dibits substituted (sampled) | 4,416 / 10,060 | 5,634 | 10 |
+| Three distinct dibits substituted (sampled) | 2,609 / 10,060 | 7,447 | 4 |
 
-The requested guarantee for arbitrary single-dibit substitutions is impossible for these hard dibits. B.2.4 tables
-B.7–B.10 encode `000000000000000000000000000000000000` and `400000000000000000000000000000000000` with differences only
-at transmit dibits 0 and 26 (zero-based), as checked in Lean. The received vector
-`e2222222222222222222222222222222222222222222222220` is one dibit away from each. For the all-zero input the decoder
-contract expects all zeros, but both C decoders return `400000000000000000000000000000000000`. The received word is
-two bits from the all-zero codeword and one bit from the alternative. The clause specifies encoding, not a decoder
-guarantee.
+Lean checks that a path split changes at least two bits and a reunion changes at least one more. Termination at
+state zero guarantees a reunion. This gives minimum hard-bit distance at least 3 and minimum dibit distance at
+least 2. The same witness attains both bounds. `000000000000000000000000000000000000` and
+`400000000000000000000000000000000000` differ at transmit dibits 0 and 26 (zero-based), by two bits and one bit
+respectively. One bit is always uniquely correctable, but one arbitrary dibit need not be. B.2.4 specifies the
+code, not a receive decision rule.
 
-`trellis34_single_finding` retains all 98 both-bit substitutions per word. Its C output in `build/formal/c.txt`
-records the first failure and the miss count for each decoder. The finding and the two- and three-dibit samples are
-report-only and do not gate the conformance diff. `formal/mutants/trellis.tsv` checks the shared and hotspot C paths.
+For the all-zero input, substitute dibit 0 with `11`. The received word is
+`e2222222222222222222222222222222222222222222222220`. It is one dibit from both answers but only one **bit** from
+`400000000000000000000000000000000000`. Both C paths output that wrong payload. The shared decoder reports metric
+1, which signals damage, not success. The hotspot discards its metric and returns `true` even though the received
+word is not in the code. This is a block-level acceptance defect, not a violation of a B.2.4 decoder requirement.
+The clean and corrupt last-block replays exercise the same rate 3/4 unconfirmed packet. The clean packet passes
+reassembly and the corrupt one is rejected by `dmrDataRxBurst` at CRC-32.
+
+Impact: given damaged hard dibits on the hotspot frame path, the hotspot can pass a wrong block onward without
+flagging it. The replayed peer drops the packet instead of showing a wrong message. The one-dibit witness needs
+a `+1` to `-3` symbol error, unlikely on a clean link. The table measures injected substitutions, not RF rates.
+
+The gate compares both payloads on all 168,505 decoder inputs, checks single-bit recovery, and compares the
+shared decoder's distance to Lean's minimum distance on the two- and three-dibit samples. The harness also
+re-encodes the chosen path to check that its distance matches the returned metric. Recovery counts and first
+wrong vectors are in `build/formal/trellis.txt`. `formal/mutate.sh formal/mutants/trellis.tsv` killed all nine
+mutants, including the hotspot `DIBIT_LEVEL` distance switch.
+
 ## LC PDUs, talker alias, GPS Info
 
 `DmrFec/Lc.lean` models TS 102 361-2 V2.5.1 §§5.4.3, 7.1.1.1–7.1.1.5, 7.2.1, 7.2.15–7.2.19 and Annex B.1.

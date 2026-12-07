@@ -13,11 +13,11 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 3 | Embedded LC reassembly under loss | TLA+ | 9.3.6 | `dmr_emb_rx_push`, hotspot | medium | low | done: stitching bug |
 | 4 | Transmit embedded LC handoff (#898) | TLA+ | - | `dmr_call.c`, hrc7000 driver | high | low | done: software clean |
 | 5 | BPTC(196,96) encode, interleave, decoder contract | Lean + C | B.1.1 | `dmrFecBptc*` | high: every header, CSBK, data block | low | done |
-| 6 | CRC-9, CRC-32, RC 7-bit CRC, data type CRC masks at every call site | Lean + audit | B.3.9, B.3.10, B.3.12, B.3.13 | `dmrData.c`, `t3_*`, `dmrFec.c` | medium | low | done (Codex lane); gap: CRC-32 on-air octet order |
+| 6 | CRC-9, CRC-32, RC 7-bit CRC, data type CRC masks at every call site | Lean + audit | B.3.9, B.3.10, B.3.12, B.3.13 | `dmrData.c`, `t3_*`, `dmrFec.c` | medium | low | done: CRC-32 order agrees in last PDUs at all three rates |
 | 7 | Slot type and EMB fields (CC, DT, PI, LCSS) | Lean | 9.3.3, 9.3.6 | `dmrFec.c` | high | low | done |
 | 8 | LC PDUs: FLCO, service options, addresses; talker alias; GPS Info | Lean | 361-2 7.1, 7.2 | `dmr_lc.c` | high, user visible | medium | done (Codex lane): alias length counted in characters, 361-2 7.2.19 says code units |
 | 9 | Confirmed data: block serial numbers, CRC-9, retries, SARQ | TLA+ | 361-1 9.2, 361-3 | `dmrData.c`, `dmrDataService.c` | high | medium | done: sender reuses a failed packet's N(S) (C confirmed); receiver forgets a sender after 4 others (C confirmed, rare) |
-| 10 | Rate 3/4 trellis encode and decode | Lean | B.2.4 | `dmrFec.c` | medium | medium | done (Codex lane); gap: decoder under errors; two copies (core/fec, hotspot) |
+| 10 | Rate 3/4 trellis encode and decode | Lean + C | B.2.4 | `core/fec/trellis.c`, `core/hotspot/dmrDataFrame.c` | medium | medium | done: both copies agree under errors, hotspot accepts a detectable wrong block |
 | 11 | Call receive: headers, late entry, hang time, terminators, talker change | TLA+ | 361-2 5, 6 | `dmr_call.c` | high | high | done: wrong caller after lost terminator+header; data keeps voice on screen (C confirmed) |
 | 12 | Call transmit: headers, superframe boundary, PTT release, tail, TOT | TLA+ | 361-2 5 | `dmr_call.c` | medium | medium | done: TOT overruns, terminator after B on repeater drop, rotation counter wrap (C confirmed) |
 | 15 | Channel access, polite/impolite, TOT | TLA+ | 361-2 6.1, 361-3 5.3-5.4 | `dmr_call.c`, `dmrDataService.c` | high | medium | done: polite-CC keys over same-CC data, TOT overrun, IP deadline (C confirmed) |
@@ -36,14 +36,14 @@ diff or TLA+ model with mutants or a known-answer config.
 
 | Spec clause | Implemented | Proved |
 |---|---|---|
-| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | mostly (gaps: RC BPTC, CRC-32 on-air octet order, trellis decoder under errors) |
+| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | mostly (gap: RC BPTC) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
 | 361-1 7.1 LC structure | yes | yes |
 | 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | no |
 | 361-1 7.3 / D.2 idle message | not found | - |
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | no |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info only |
-| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values only |
+| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | no |
 | 361-2 5.2 group and individual voice, late entry | yes | receive: lane running; transmit: #898 handoff only |
 | 361-2 5.3 call alert, radio check | yes (dmrDataService) | no |

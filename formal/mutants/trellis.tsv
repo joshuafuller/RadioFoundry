@@ -9,3 +9,4 @@ shared traceback drops tribit high bit	core/fec/trellis.c	out[t - 2] = (uint8_t)
 hotspot swaps first two tribit bits	core/hotspot/dmrDataFrame.c	(getBit(payload, 3 * i) << 2) | (getBit(payload, (3 * i) + 1) << 1)	(getBit(payload, 3 * i) << 1) | (getBit(payload, (3 * i) + 1) << 2)
 hotspot second info half one dibit early	core/hotspot/dmrDataFrame.c	return (n < 98) ? n : (n + 68);	return (n < 98) ? n : (n + 66);
 hotspot traceback drops tribit low bit	core/hotspot/dmrDataFrame.c	setBit(payload, bit + 2, state & 1);	setBit(payload, bit + 2, state & 2);
+hotspot uses DIBIT_LEVEL distance	core/hotspot/dmrDataFrame.c	#if 1// Hamming distance	#if 0// Hamming distance
