@@ -126,6 +126,45 @@ def main : IO Unit := do
       let received := field ^^^ errors
       let result := (rcDecode received).getD (4, 0)
       IO.println s!"rc_bptc_dec {hex received} {hex (16 * result.1 + result.2)}"
+  -- Privacy: TS 102 361-1 DT 0 / CRC mask, FIPS 197 AES-256, documented MI/IV/OFB and AMBE parameter bits.
+  let aesKey := List.range 32
+  let aesPt := [0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff]
+  IO.println s!"aes256 {hexBytes (aesKey ++ aesPt)} {hexBytes (aes256Encrypt aesKey aesPt)}"
+  let piMi := 0xcd6554e0
+  let piDst := 91
+  IO.println (s!"pi_header {hexBytes ([0x25, 5] ++ wordOctets piMi ++ [piDst >>> 16, piDst >>> 8 &&& 0xff, piDst &&& 0xff])} " ++
+    s!"{hexBytes (privacyPiHeader 0x25 5 piMi piDst)}")
+  let pi := privacyPiHeader 0x25 5 piMi piDst
+  let piInfo := bptcBurst (List.replicate 4 false) (bitsOfBytes pi)
+  let piSlot := slotTypeBurst 1 0
+  let piSync := List.replicate 108 false ++ bitsOfNat 48 0xdff57d75df5d ++ List.replicate 108 false
+  let piAir := (piInfo.zip piSlot |>.zip piSync).map fun p => p.1.1 || p.1.2 || p.2
+  IO.println (s!"pi_burst {hexBytes ([1, 0x25, 5] ++ wordOctets piMi ++ [piDst >>> 16, piDst >>> 8 &&& 0xff, piDst &&& 0xff])} " ++
+    s!"{hexBytes ((List.range 33).map fun i => boolsNat ((piAir.drop (8 * i)).take 8))}")
+  for sf in [0, 1, 2, 17] do
+    let iv := privacyIv piMi sf
+    IO.println s!"aes_iv {hexBytes (wordOctets piMi ++ wordOctets sf)} {hexBytes iv}"
+    for voice in List.range 6 do
+      IO.println s!"aes_ks {hexBytes (aesKey ++ iv ++ [voice])} {hexBytes (privacyBurstKeystream aesKey iv voice)}"
+  -- The C hook receives only the 216 voice bits. Put its result back around two different 48-bit centers: voice sync
+  -- and an EMB/signalling sentinel. The center must be byte-for-byte unchanged.
+  for voice in [0, 3] do
+    let frames := (List.range 3).map fun f => (List.range 49).map fun i => ((i * 7 + f * 3 + voice) / 4) % 2 == 1
+    let clear := frames.flatMap ambeEncode
+    let iv := privacyIv piMi 2
+    let center := if voice == 0 then [0x75,0x5f,0xd7,0xdf,0x75,0xf7] else [0xa5,0x5a,0x12,0x34,0x56,0xa5]
+    let cipher := aesVoice aesKey iv voice frames
+    IO.println s!"aes_voice {hexBytes (aesKey ++ iv ++ [voice] ++ center ++ clear)} {hexBytes (fullVoiceBurst cipher center)}"
+  let silence := (bitsOfBytes [0xf8,0x01,0xa9,0x9f,0x8c,0xe0,0x80]).take 49
+  let zeroed := (List.range 49).map fun i => i < 24 && i % 3 == 0
+  let near := (List.range 49).map fun i => (i < 24 && i % 3 == 0) || i == 30
+  let anyFrames := [silence, zeroed, near]
+  let anyClear := anyFrames.flatMap ambeEncode
+  IO.println s!"privacy_anytone {hexBytes ([0x12, 0x34, 2] ++ anyClear)} {hexBytes (anytoneBurst 0x1234 2 anyFrames)}"
+  let motoFrames := (List.range 3).map fun f => (List.range 49).map fun i => (i + 2 * f) % 5 == 0
+  let motoClear := motoFrames.flatMap ambeEncode
+  let motoCipher := motoFrames.flatMap fun b => ambeEncode (motorolaFrame 0x2503 b)
+  IO.println s!"privacy_moto {hexBytes ([0, 4, 5] ++ motoClear)} {hexBytes motoCipher}"
   -- B.2.4: 196 bits in air order, with a zero low nibble to finish the last hex octet.
   let packDibits (d : List Nat) := hexBytes ((List.range 25).map fun i =>
     ((d.drop (4 * i)).take 4 ++ (if i == 24 then [0, 0] else [])).foldl (fun a b => 4 * a + b) 0)
