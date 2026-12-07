@@ -30,7 +30,7 @@ named functions; an `In progress` row credits none.
 | `CALL-RX` | `tla/CallRx.tla` with `CallRxControl.cfg`, `CallRxHandoff.cfg`, timer/admission/monitor configs, and the named loss/fixed configs |
 | `CALL-TX` | `tla/CallTx.tla` with `CallTxControl.cfg`, `CallTxTot.cfg`, `CallTxBurstF*.cfg`, and the named fault/fixed configs; late-entry configs use the same module |
 | `TX-LC` | `tla/TxEmbLc.tla` with `TxEmbLc.cfg` and known-answer `TxEmbLcNoLock.cfg` |
-| `ACCESS` | `tla/ChanAccess.tla` with `ChanAccessControl.cfg`, `ChanAccessTotControl.cfg`, and named fault/fixed configs |
+| `ACCESS` | `tla/ChanAccess.tla` with `ChanAccessControl.cfg`, `ChanAccessTotControl.cfg`, `ChanAccessDataTot*.cfg`, and named fault/fixed configs |
 | `WAKE` | `tla/Wake.tla` with `WakeControl.cfg` and named fault/fixed configs |
 | `RC-CEASE` | `tla/RcCease.tla` with `RcCeaseControl.cfg`, `RcCeaseFirst.cfg`, `RcCeaseFixed.cfg` |
 | `CNF-RX` | `tla/CnfRx.tla` with `CnfRxClean.cfg` and named loss/fixed configs |
@@ -55,6 +55,18 @@ named functions; an `In progress` row credits none.
 | `BS-SFR-REST` | complete `bs_raw_*` and `sfr_*` Lean/C vectors; BS epoch and SFR echo control/fixed/known-answer TLA+ configs; `probes/sfr_echo_collision.c` |
 | `MODEM` | `tla/ModemContract.tla` with its control/fixed/known-answer configs; `hrc6000DmrTest`, `hrc7000DmrTest`, `hrc6000BsTest`, `hrc7000BsTest`; and `probes/modem_rc_tap_collision.c` |
 | `RADIO-GLUE` | `tla/RadioGlue.tla` with `RadioGlueControl.cfg`, `RadioGlueFixed.cfg`, `RadioGlueKnownAnswer.cfg`, and `probes/t3_stun_pending_access.c` |
+
+## Yes-claim audit
+
+All 95 function-map rows containing `Yes` were checked against the predicate or vector that observes the claimed
+output, field, ordering, or deadline. Calling a named function or reaching its abstract transition was not counted.
+The exact-output Lean/C lanes account for the FEC, field and PDU rows; the state-machine rows require a named
+invariant in the owning model. The audit found two overclaims, including the burst-F row that prompted it:
+
+| Original claim | Missing constraint | Resolution |
+|---|---|---|
+| `hrc7000_dmr_set_burst_f`: `MODEM` | `MODEM` checked the TX queue and voice index, not burst-F contents. | `CALL-TX` `InboundBurstFNull` plus the modem-seam host test now constrain the field; the finding is below. |
+| `tx_start_data` / `dmr_call_data_tx`: `ACCESS` | `ProgressingDataFits` only showed that 64 progressing bursts fit under the model's 15 s example. It did not apply the configured `T_TO` to an in-progress list. | `ACCESS` `DataAtTot` now fails for current C and passes for the immediate-cutoff policy; the finding and local fix branch are below. |
 
 ## Summary
 
@@ -163,7 +175,7 @@ of scope.
 
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
-| `core/dmr/call/dmr_call.c` | `on_event`, `rx_end`, `rx_lc`, `rx_late_entry`, `rx_embedded`, `rx_header_lc`, `cc_other`, `rx_burst`, `tx_terminate`, `tx_deny`, `repeater_up`, `voice_channel_busy`, `tx_put`, `tx_superframe_lc`, `tx_tail_hold`, `tx_fill`, `tx_start_voice`, `tx_wakeup`, `tx_rewake`, `tx_access`, `data_end`, `tx_start_data`, `tx_ptt_pressed`, `tx_ptt_released`, `tx_finished`, `tx_poll`, `rc_heard`, `handle_event`, `dmr_call_configure`, `dmr_call_ptt`, `dmr_call_poll`, `dmr_call_channel_clear`, `dmr_call_data_tx` | 33 | 361-1 5.1.2, 5.2, 6.4, 7.1.3; 361-2 5.1, 5.2, 6.1, 6.3 | Yes: `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `CHANNEL`. `CALL-TX` proves `tx_start_voice` selects Null for clear/basic overs and a privacy field for AES; the host test checks the field is set before `tx_begin`. |
+| `core/dmr/call/dmr_call.c` | `on_event`, `rx_end`, `rx_lc`, `rx_late_entry`, `rx_embedded`, `rx_header_lc`, `cc_other`, `rx_burst`, `tx_terminate`, `tx_deny`, `repeater_up`, `voice_channel_busy`, `tx_put`, `tx_superframe_lc`, `tx_tail_hold`, `tx_fill`, `tx_start_voice`, `tx_wakeup`, `tx_rewake`, `tx_access`, `data_end`, `tx_start_data`, `tx_ptt_pressed`, `tx_ptt_released`, `tx_finished`, `tx_poll`, `rc_heard`, `handle_event`, `dmr_call_configure`, `dmr_call_ptt`, `dmr_call_poll`, `dmr_call_channel_clear`, `dmr_call_data_tx` | 33 | 361-1 5.1.2, 5.2, 6.4, 7.1.3; 361-2 5.1, 5.2, 6.1, 6.3 | Yes: `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `CHANNEL`. `CALL-TX` `InboundBurstFNull` constrains the Null/privacy field selected before `tx_begin`; `ACCESS` `DataAtTot` constrains immediate data cutoff at the configured timeout. Both have host findings below. |
 | `core/dmr/call/dmr_call.c` | `group_listened`, `own_echo`, `rx_accept`, `rx_recheck`, `modem_config`, `modem_apply`, `dmr_call_start`, `dmr_call_stop` | 8 | 361-1 Annex A, 5.1.4; 361-2 5.2-5.3; monitor/start-stop policy is Product | Yes: `CALL-RX`, `CHANNEL` |
 | `core/dmr/call/dmr_call.c` | `dmo_timing`, `rx_resuming`, `crypt_advance`, `crypt_rx`, `rx_play`, `frames_bad`, `dual_drain`, `dual_flush`, `dual_take`, `dual_other`, `rx_voice`, `rx_pi_header`, `tx_pi_header`, `tx_data_fill`, `view_update`, `sink_lost`, `source_end` | 17 | Same call clauses; PI header 361-1 7.1.2; dual-path and display policy are Product | Yes for `dmo_timing`: `WAKE`; yes for `rx_resuming`, `crypt_advance`, `crypt_rx`, `rx_play`, `rx_voice`, `rx_pi_header`, and `tx_pi_header`: `PRIVACY`. LOW VALUE: `frames_bad`, `dual_drain`, `dual_flush`, `dual_take`, `dual_other`, `tx_data_fill`, `view_update`, `sink_lost`, and `source_end` are dual-path audio repair, prebuilt-burst queueing, UI, or callback plumbing. |
 | `core/dmr/call/dmr_call.c` | `lock_slot`, `modem_cc_filter` | 2 | 361-1 5.1.4 logical-channel selection; monitor filter policy is Product | Yes: `CHANNEL` |
@@ -325,6 +337,7 @@ current file. Every finding has a failing host test.
 | Raw short data sent with U_HEAD instead of R_HEAD | 361-3 6.2.1, Table 6.2 | [`data_service_raw_header.c`](probes/data_service_raw_header.c) | `tests/host/dmrDataServiceTest.c:337,342` at `105bdc274` | `fix/dmr-data-all-call` (PR #1571): test `105bdc274`, fix `72b5cb1cd` |
 | Clear Talker Alias/GPS on privacy channels | RadioFoundry privacy policy, not ETSI | [`PrivacyControl.cfg`](tla/PrivacyControl.cfg) | `tests/host/dmrCallTest.c:3190,3198` at `e9a053f98` (2 failures before the fix) | `fix/dmr-privacy-no-clear-alias-gps` (PR #1576): test `e9a053f98`, fix `ef151ebf8`; owner policy 2026-12-07: never clear, not configurable |
 | Inbound MS voice burst F uses the modem's chip filler instead of Null | 361-1 7.1.3.0, 7.1.3.2, D.1 | [`CallTxBurstF.cfg`](tla/CallTxBurstF.cfg) | `tests/host/dmrCallTest.c:3137` at `e8dae63ac`; 2 failures in 8,140 checks | `fix/dmr-null-burst-f`: test `e8dae63ac`, fix `3218c0b4e` |
+| Data list ignores the configured transmit timeout | 361-2 6.1 | [`ChanAccessDataTot.cfg`](tla/ChanAccessDataTot.cfg) | `tests/host/dmrCallTest.c:1414-1415` at `c53f5fd75`; 2 failures in 8,138 checks | `fix/dmr-data-tot`: test `c53f5fd75`, fix `580efb3fb` |
 
 ## Audit corrections to `PLAN.md`
 
@@ -354,8 +367,8 @@ These are implementation gaps already demonstrated by the existing formal work, 
    `CallTxTotTail.cfg`, `ChanAccessTot*`).
 4. Polite-to-own-color-code access can key over same-color-code packet data, contrary to 361-1 5.2.1.6 and
    5.2.2.2.5-6 (`ChanAccess.cfg`).
-5. The data path has no demonstrated immediate `T_TO` cutoff. 361-2 6.1 requires immediate stop when the transmit
-   timeout expires during a data transmission; the current path uses its separate list watchdog.
+5. The data path ignores the configured `T_TO` during an in-progress list. `ChanAccessDataTot.cfg` and the
+   `fix/dmr-data-tot` RED test demonstrate the 361-2 6.1 violation; `580efb3fb` applies the immediate cutoff.
 6. Talker-alias completion counts rendered characters rather than the code units required by 361-2 5.4.3 and
    7.2.18-7.2.19 (`ta_push_finding`).
 7. GPS Info rejects the valid 0°, 0° coordinate for error codes 0-6, contrary to 361-2 7.2.15-7.2.17

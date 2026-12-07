@@ -52,7 +52,7 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
 
 Every row below is expected to fail. With the known-answer and mutant configurations (`*Known*`, `*Broken*`,
 `*Mutant*`), each documented with its model and failing by design, this is the complete set of failing configurations
-reported by the TLC audit (rechecked 2026-12-07: 224 configurations); passing controls are documented with their model
+reported by the TLC audit (rechecked 2026-12-07: 226 configurations); passing controls are documented with their model
 sections. TLC reports the first invariant it finds violated, so a configuration listing several can name a different one
 first; each row's named invariant was checked alone. A pre-fix configuration deliberately retains the old C
 behavior after the named fix branch. `UNEXPLAINED` means the configuration still describes current C, but no finding
@@ -73,6 +73,7 @@ row or fix branch records the counterexample.
 | `CallTxTotTail.cfg` | `TailBound` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
 | `ChanAccess.cfg` | `PoliteVoice` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
 | `ChanAccessBreak.cfg` | `AllowedImpolite` | FAIL | known-answer; `BreakAdmit` is documented in the Channel access table |
+| `ChanAccessDataTot.cfg` | `DataAtTot` | FAIL | pre-fix model fixed by `fix/dmr-data-tot` |
 | `ChanAccessIp.cfg` | `IpAtLimit` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
 | `ChanAccessReply.cfg` | `RepeaterReplyImpolite` | FAIL | **UNEXPLAINED:** current C waits for `channelClear` before a solicited reply; reproduced by a temporary host probe |
 | `ChanAccessTotPermit.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
@@ -790,11 +791,13 @@ timeout exception. The model tests other traffic, not the same-call participatio
 TS 102 361-3 §§5.3.0, 5.3.2 (Figure 5.4), and 5.4.0 require polite source IP access, a data qualification
 limit, and impolite repeater-mode link responses. TS 102 361-2 §6.1 starts `T_TO` at PTT, permits
 voice to finish the current superframe and one additional burst, and requires a release and fresh press
-after voice timeout. Annex A permits a zero (disabled) timer.
+after voice timeout. It requires data to stop immediately at expiry. Annex A permits a zero (disabled) timer.
 
 | Config | TLC result |
 |---|---|
 | `ChanAccess.cfg` | `PoliteVoice` fails. Same-CC packet on our repeater slot, no open voice call, PTT goes from access to TX. |
+| `ChanAccessDataTot.cfg` | `DataAtTot` fails after four distinct states. A 64-burst autonomous list remains in TX at the configured data timeout. |
+| `ChanAccessDataTotFixed.cfg` | Pass, 4 distinct states. Expiry aborts the list immediately. |
 | `ChanAccessIp.cfg` | `IpAtLimit` fails. The request becomes a pending list at 8 s and is still pending at 11 s. |
 | `ChanAccessTotTail.cfg` | `VoiceAtTot` fails. Release one slot opportunity before timeout, tail holds, voice takes the last permissible (terminator) opportunity. |
 | `ChanAccessTotPermit.cfg` | `VoiceAtTot` fails. A 360 ms permit hold shifts the timeout, so voice takes the last permissible opportunity. |
@@ -822,12 +825,23 @@ RX packet queued a valid link ACK on a repeater channel. The ACK was still pendi
 poll and handed off only after the simulated 180 ms activity hold cleared. That establishes the RF check
 at the service boundary, not a missed response window on a particular repeater.
 
+The committed `dmrCallTest` RED test starts a 64-burst list with a 1 s channel timeout. On `origin/main` the list
+remains active and the modem is not aborted after 1.1 s:
+
+```
+FAIL dmrCallTest.c:1414: !dmr_call_data_busy()
+FAIL dmrCallTest.c:1415: sim.tx_aborts == 1
+# dmrCallTest: 8138 checks, 2 failures
+```
+
+Commit `580efb3fb` bounds the existing length-based list watchdog by the configured channel timeout. The same test
+then passes with 8,138 checks, and `make -C tests/host -j8` passes on the local fix branch.
+
 The model starts from qualified DMR activity, can lose one later burst of the same over, and does not
 model RSSI, modem RF admission, repeater activation, or delayed observations. Successful data TX is a
-progressing autonomous list of up to 64 bursts (3.84 s). This fits under the modeled 15 s setting but
-does not establish an immediate data cutoff under `T_TO`: the C uses a separate list watchdog, and this
-model does not cover data stalls or a PTT-triggered data transmission. The model switches are not
-firmware fixes. No hardware or interoperability tests were run.
+progressing autonomous list of up to 64 bursts (3.84 s). `DataAtTot` separately checks immediate cutoff
+at a shorter configured timeout. The model does not cover data stalls or a PTT-triggered data transmission.
+The model switches are not firmware fixes. No hardware or interoperability tests were run.
 
 ```sh
 cd formal/tla
