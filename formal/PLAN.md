@@ -17,6 +17,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 7 | Slot type and EMB fields (CC, DT, PI, LCSS) | Lean | 9.3.3, 9.3.6 | `dmrFec.c` | high | low | done |
 | 8 | LC PDUs: FLCO, service options, addresses; talker alias; GPS Info | Lean | 361-2 7.1, 7.2 | `dmr_lc.c` | high, user visible | medium | done (Codex lane): alias length counted in characters, 361-2 7.2.19 says code units |
 | 9 | Confirmed data: block serial numbers, CRC-9, retries, SARQ | TLA+ | 361-1 9.2, 361-3 | `dmrData.c`, `dmrDataService.c` | high | medium | done: sender reuses a failed packet's N(S) (C confirmed); receiver forgets a sender after 4 others (C confirmed, rare) |
+| 19 | Text messages: short data, TMS responses, retries, reassembly and inbox actions | TLA+ | 361-1 8.2/9.2, 361-3 5.3/5.4/6 | `dmrData.c`, `dmrDataService.c`, message UI | high | medium | done: radio path holds; a new arrival retargets the open message's Reply/Delete (C confirmed) |
 | 10 | Rate 3/4 trellis encode and decode | Lean + C | B.2.4 | `core/fec/trellis.c`, `core/hotspot/dmrDataFrame.c` | medium | medium | done: both copies agree under errors, hotspot accepts a detectable wrong block |
 | 11 | Call receive: headers, late entry, hang time, terminators, talker change | TLA+ | 361-2 5, 6 | `dmr_call.c` | high | high | done: wrong caller after lost terminator+header; data keeps voice on screen (C confirmed) |
 | 12 | Call transmit: headers, superframe boundary, PTT release, tail, TOT | TLA+ | 361-2 5 | `dmr_call.c` | medium | medium | done: TOT overruns, terminator after B on repeater drop, rotation counter wrap (C confirmed) |
@@ -53,9 +54,9 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |
 | 361-2 6.2 wide area timing | not found | - |
 | 361-2 6.3 RC transmitter interrupt (cease) | yes | no |
-| 361-3 5.3 unconfirmed data | yes | no |
+| 361-3 5.3 unconfirmed data | yes | TLA+ text-message send/receive model with loss, duplicate and reorder known answers |
 | 361-3 5.4 confirmed data | yes | TLA+ sender and receive models with known answers (findings) |
 | 361-3 5.6 UDP/IPv4 header compression | yes | no |
-| 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | no |
+| 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | TLA+ Defined Data text path, responses, retries and reassembly |
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
 | 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (T3 random-access model; PDU encoding is covered above) |
