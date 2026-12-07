@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Allow a new request to reuse N(S) while an earlier ACK can still arrive.
+--- CnfCreditInduction.tla
++++ CnfCreditInduction.tla
+@@ -1 +1 @@
+-  /\ d.id = 0 \/ d.t >= d.lastTx + Lifetime
++  /\ TRUE

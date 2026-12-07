@@ -12,6 +12,7 @@ case "$target" in
 	TermFollowsBurstF) model=CallTxInduction setup=CallSetup stem=Boundary; mutant_length=2 ;;
 	TermOnDrain) model=CallTxInduction setup=CallSetup stem=Count; mutant_length=2 ;;
 	AckAnswersRequest) model=SuppSvcInduction setup=SignalSetup stem=Signal ;;
+	CreditMatchesRequest) model=CnfCreditInduction setup=CreditSetup stem=Credit; mutant_length=2 ;;
 	*) echo "unknown induction target: $target" >&2; exit 2 ;;
 esac
 

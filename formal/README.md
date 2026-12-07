@@ -10,7 +10,8 @@ The following checks cover arbitrarily long executions of the indicated models, 
 Apalache 0.63.0 checks `Init => Invariant` at length zero, then `IndInv /\ Next => Invariant'` at length
 one. `IndInv` generates arbitrary typed states satisfying the invariant, not states reached by a short run.
 Stuttering preserves state invariants. Each mutant must violate the named property after a step from
-the same induction states. The call mutants take two steps. A tool, parse, or type error does not count.
+the same induction states. A mutant can take two steps when it first has to queue a burst or start a
+new request. A tool, parse, or type error does not count.
 The runner leaves logs and mutant traces under `build/formal/induction/`.
 
 Use the official Apalache 0.63.0 release under `~/.local/share` or set `APALACHE` to the absolute path of
@@ -23,6 +24,7 @@ its `apalache-mc` launcher. Run the commands below from the repository root.
 | `TermFollowsBurstF` | `CallTx`, fixed variants, four-burst FIFO lead, arbitrary voice count | `formal/check_induction.sh TermFollowsBurstF` | Removing the voice guard permits an EOT after only headers |
 | `TermOnDrain` | `CallTx`, same scope, at most one EOT per call and exactly one on a normal completed drain | `formal/check_induction.sh TermOnDrain` | A terminator left in the FIFO is transmitted twice |
 | `AckAnswersRequest` | `SuppSvc` outbound CSBK lanes, arbitrary request counts and time horizons, canonical direction and 4.5 s response-lifetime holdoff | `formal/check_induction.sh AckAnswersRequest` | Dropping the destination check credits an ACK addressed to another radio |
+| `CreditMatchesRequest` | Confirmed data, single peer, arbitrary request counts and any positive response lifetime with a matching holdoff | `formal/check_induction.sh CreditMatchesRequest` | Starting early lets a stale ACK with a reused N(S) credit the next request |
 
 `TermFollowsBurstF` strengthens `TermAfterF`. A count divisible by six includes zero, so the fixed model
 requires a real preceding F. The step checks the FIFO's header prefix and A–F ordering, including when
@@ -31,6 +33,20 @@ timeout truncates the FIFO. `termF` is an observer of the previous air burst and
 The CSBK proof uses the same outbound transitions as `SuppSvc`. The holdoff applies before every new
 request, not just a consecutive repeat. Otherwise A, B, A can reuse a tuple while the first A's answer
 is still in flight. The 4.5 s response lifetime remains a model assumption, not a measured bound.
+
+The data proof shares `CnfData`'s on-wire ACK test. It watches one arbitrary answer in flight rather than
+storing the entire answer history. Other answers can finish the current request or change its N(S) without
+changing its identity. The model fix waits out the response lifetime after the last on-air attempt before
+starting a new request. It proves matching credit under that policy, not payload delivery or that this
+lifetime is bounded on a real link. `CnfData` itself has no such holdoff. Its wrap witness retains message
+1's ACK, gives up on messages 1–8, then credits the lost ninth message when N(S) returns to zero. TLC
+finds the expected `OkMeansDelivered` violation in 28 states even with `StepOnFail = TRUE`.
+
+```sh
+cd formal/tla
+java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir ../../build/formal/tlc-CnfDataWrap -config CnfDataWrap.cfg CnfDataWrap
+```
 
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 

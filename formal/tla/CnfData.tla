@@ -11,7 +11,7 @@
 \* Receiver, RxSpec = FALSE: ours (rxDuplicate): a duplicate needs the same N(S) AND the same data, within 20 s
 \*   (Expire lets the window run out) and while the 4-entry peer table still holds the sender (Evict drops it).
 \* Properties: a message is passed on at most once; a message we report delivered was passed on.
-EXTENDS Naturals, Sequences
+EXTENDS Naturals, Sequences, CnfResponse
 CONSTANTS NMsg, SameText, MaxTries, StepOnFail, RxSpec, Expire, Evict
 Data(m) == IF SameText THEN "a" ELSE m
 VARIABLES next, ns, st, tries, pkt, resp, rxUsed, vi, rxData, fresh, delivered, result
@@ -41,7 +41,7 @@ Receive == pkt # None /\ pkt' = None /\ UNCHANGED <<next, ns, st, tries, result>
         THEN resp' = resp \cup {[k |-> "ack", n |-> p.ns]} /\ fresh' = TRUE /\ UNCHANGED <<rxUsed, vi, rxData, delivered>>
         ELSE resp' = resp \cup {[k |-> "ack", n |-> p.ns]} /\ Pass(p))
 GetResp == \E r \in resp : resp' = resp \ {r} /\ UNCHANGED <<pkt>> /\ UNCHANGED rxv /\
-  IF st = "wait" /\ r.k = "ack" /\ r.n = ns
+  IF LinkAck(st, ns, r.k, r.n)
   THEN st' = "idle" /\ ns' = (ns + 1) % 8 /\ result' = [result EXCEPT ![next] = "ok"] /\ next' = next + 1 /\ UNCHANGED tries
   ELSE IF st = "wait" /\ r.k = "nseq"
   THEN ns' = (r.n + 1) % 8 /\ UNCHANGED <<next, st, tries, result>>
