@@ -1518,9 +1518,18 @@ or the already modeled confirmed-data and text-message state machines.
 
 [`ModemContract.tla`](tla/ModemContract.tla) models the common `hal_dmr_modem` behavior implemented by the
 HR_C5000/6000 and HR_C7000 engines. It follows the normalized events and queue state, not undocumented chip
-register behavior. One step is one 30 ms slot boundary where timing matters. The bounded script covers a header,
-voice and terminator reception; burst F with LCSS 01 and 00; two valid receive-tap RC bursts; voice-LC-header and
-voice underruns; a full queue; queued data followed by `tx_end`; and the listen slots between transmitted bursts.
+register behavior. One step is one 30 ms slot boundary where timing matters. The bounded script extends the original
+event contract with the high-value modem-engine decisions reachable above that boundary:
+
+- voice A and bad-EMB voice B, header, terminator, bad-block data and Idle receive classification, CRC verdict and
+  payload length;
+- capture of a sticky HR_C6000 LC at each reception, rejection of that stale value, and acceptance of a later LC;
+- four alternating CACH observations to establish the slot map, two observations to follow a color code, and burst-F
+  RC qualification;
+- FIFO transmit order, full-queue rejection, in-place filling of a queued empty slot, header/voice underrun behavior,
+  listen slots and data drain after `tx_end`;
+- the two BS engines' separate per-slot FIFOs, alternating TS1/TS2 emission, stale tagged-burst drop, future tagged-
+  burst wait, and Idle fill.
 
 | Invariant | Contract checked |
 |---|---|
@@ -1528,18 +1537,22 @@ voice underruns; a full queue; queued data followed by `tx_end`; and the listen 
 | `RcSingleFragment` | A burst-F RC event has LCSS 00, the single-fragment value. |
 | `TapNoDuplicate`, `TapComplete` | A stale tap is not reported twice, and each different valid RC tap is reported once. |
 | `TxContract` | Full queues reject without overwrite; header underrun repeats the voice LC header; voice underrun sends silence; data drains after `tx_end`; each slot tick precedes `TX_SLOT_STARTED`, which precedes air; a listen tick separates air bursts. |
+| `LcFresh` | A chip page captured at reception start is not reported as that reception's LC; a later different LC is. |
+| `TrackingContract` | Alternating TC establishes complementary slot labels, and a color code changes only after the required repeated observation. |
+| `TxFieldContract` | The two chip send-type helpers select the same voice index, A-F LCSS sequence and non-voice Data Type. |
+| `BsContract` | Both engines emit the same alternating per-slot FIFO trace, drop a stale tagged burst, wait for a future one, and fill every otherwise empty active slot with Idle. |
 | `EngineAgreement` | Both engines expose the same modeled receive, RC and TX contract. |
 
 The RC qualification is from TS 102 361-1 V2.7.1 §§6.4.2, 7.1.3.0-7.1.3.1 and 9.3.3: outbound RC uses the
 single-fragment LCSS value 00, PI 1, and the RC Single Burst BPTC. Section 5.1.5.1 places an embedded outbound RC in
-the other logical channel's burst-F opportunity. The fixed model passes all invariants in 30 distinct states. The
-known-answer config accepts burst F with LCSS 01 and violates `RcSingleFragment` after five states.
+the other logical channel's burst-F opportunity. The fixed model passes all invariants in 57 distinct states. The
+known-answer config accepts burst F with LCSS 01 and violates `RcSingleFragment` after eight states.
 
 | Config | Result | Distinct states |
 |---|---|---:|
-| `ModemContract.cfg` | `TapComplete` fails: RC command 5 follows command 4 with the same FNV identity and is dropped | 8 |
-| `ModemContractFixed.cfg` | Pass: complete tap records are the de-duplication identity | 30 |
-| `ModemContractKnownAnswer.cfg` | Known answer: `RcSingleFragment` fails on LCSS 01 | 5 |
+| `ModemContract.cfg` | `TapComplete` fails: RC command 5 follows command 4 with the same FNV identity and is dropped | 11 |
+| `ModemContractFixed.cfg` | Pass: complete tap records are the de-duplication identity and every expanded contract path holds | 57 |
+| `ModemContractKnownAnswer.cfg` | Known answer: `RcSingleFragment` fails on LCSS 01 | 8 |
 
 The control counterexample exists in the C, not only in the abstraction. Both engines reduce a receive-tap area to a
 32-bit FNV-1a value before deciding whether it changed. These two different 12-byte hard-tap records are valid CC 2
@@ -1563,13 +1576,35 @@ both engines. The probe exercises the HR_C7000 hard-tap path only; it does not d
 HR_C7000's 96-byte soft-tap area, or the HR_C5000/6000 bus path. The model's fixed switch compares the complete tap
 record; production code is unchanged.
 
+The normative line is TS 102 361-1 V2.7.1 clause 6.4.2: “The LCSS field shall be set to indicate a single fragment LC
+packet.” Clause 9.3.3 assigns value `00` to single-fragment LC. This supports RC qualification, not the product's
+choice of a 32-bit de-duplication identity; the hash-collision finding is an implementation-contract defect.
+
+The C correspondence uses the existing host probes rather than a second copy under `formal/`. They exercise the same
+public drivers and fake register/bus surfaces used by the model boundary:
+
+```text
+# hrc6000DmrTest: PASSED
+hrc7000DmrTest: all passed
+# hrc6000BsTest: 233 checks, PASSED
+hrc7000BsTest: all 103 checks passed
+```
+
+The DMR probes cover decode tables, stale-LC entry, slot and color-code following, RC reports, empty-slot fill and TX
+drain. The BS probes cover per-slot FIFO order, exact tagged-slot wait/drop, first TS1 emission and Idle fill. TS
+102 361-1 V2.7.1 clause 4.6.1 requires the activated BS physical channel to be continuous and says: “If no information
+is available to transmit in outbound time slot 1 and/or outbound time slot 2, the BS shall transmit Idle messages to
+fill out the bursts.” Clause 7.3 requires Data Type Idle and the predetermined PR fill; the bit-exact Idle payload is
+already covered by `BS-OUT`.
+
 ```sh
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
   -metadir ../../build/formal/tlc-ModemContractFixed -config ModemContractFixed.cfg ModemContract
 ```
 
-This is a bounded contract proof, not modem silicon or RF timing proof. It assumes the documented driver decoding and
-slot labels as inputs and checks their event/queue consequences. It does not prove interrupt latency, PA timing,
-register semantics, event-ring overflow behavior, collision probability on live traffic, or interoperability. The
-existing `TxEmbLc` model remains the proof of the locked embedded-LC handoff; this model does not repeat it.
+This is a bounded contract proof, not modem silicon or RF timing proof. The host probes establish that the C follows
+the modeled decisions on its fake chip surfaces. They do not prove interrupt latency, PA timing, register semantics,
+bus failure recovery, event-ring overflow behavior, collision probability on live traffic, or interoperability. The
+existing `TxEmbLc`, `SFR-ROLE`, `FEC-FIELDS` and `BS-OUT` models remain the proofs of the locked LC handoff, SFR role,
+field coding and bit-exact BS burst construction; this model does not repeat them.

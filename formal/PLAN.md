@@ -38,7 +38,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 23 | Remaining conventional call admission and radio DMR glue | TLA+ | 361-1 Annex A, 5.1.4; 361-2 5.2-5.3 | `dmr_call.c`, `radio_sm.c` | high | medium | done: non-partitioned filters, monitor and modem routing modeled; partitioned addressing is out of scope |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, then the modem driver contracts.
-| 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
+| 23 | DMR modem driver event contract | TLA+ + C | 361-1 4.5, 5.1, 6.4.2, 7.1.3, 7.3, 9.1-9.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: receive classification, LC freshness, slot/CC/RC tracking, TX FIFO/fill/drain and BS per-slot emission hold in the fixed model and host probes; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
 | 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; combiner output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use (contract note, not a finding) |
 | 25 | Radio DMR glue remaining paths | TLA+ | 361-1 5.1/5.2/8.2/9.2; 361-3 5-6; 361-4 6.3-6.6 | `radio_sm.c` retune, follow, access, data, emergency and timers | high | medium | done: 46 more functions covered; existing pending-access stun finding reproduced at the radio boundary; no new deviation |
 
@@ -63,7 +63,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 Annex A / 361-2 5.2-5.3 conventional call addressing | yes (`dmr_call`: group/private filter, non-partitioned all call, own-echo suppression; radio monitor routing) | TLA+ control and mutant configs; partitioned addressing is not implemented and is out of scope |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | typed Lean round trips, C build/parse vectors, CRC values and last-PDU order; Rate 3/4 response block accepted |
-| 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 modem handoff | yes (HRC5000/6000 and HRC7000 `hal_dmr_modem` engines) | TLA+ event, slot, queue and engine-agreement contract; one C-confirmed receive-tap hash collision |
+| 361-1 4.5, 5.1, 6.4.2, 7.1.3, 7.3, 9.1-9.3 modem handoff | yes (HRC5000/6000 and HRC7000 `hal_dmr_modem` and BS engines) | TLA+ receive classification, LC freshness, slot/CC/RC tracking, TX FIFO/fill/drain, BS per-slot/Idle emission and engine agreement; four host probes; one C-confirmed receive-tap hash collision |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |
