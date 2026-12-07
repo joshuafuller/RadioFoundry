@@ -304,14 +304,14 @@ of scope.
 ## Findings
 
 The test locations are from each finding's red test commit, so they remain stable even when later changes move the
-current file. “No test” is deliberate only for the two owner decisions.
+current file. Every finding has a failing host test.
 
 | Finding | Clause or governing rule | Counterexample artifact | Failing host test | Fix branch and commits |
 |---|---|---|---|---|
 | Tier III grant match | 361-4 6.6.1.5.1, 6.6.2.2.x | [`T3CallsControl.cfg`](tla/T3CallsControl.cfg) | `tests/host/t3AccessTest.c:779` at `fc7c8dfc4`; 1 failure in 8,690 checks | `fix/dmr-t3-grant-match`: test `fc7c8dfc4`, fix `2a165b617` |
 | Tier III stun blocks pending user TX | 361-4 6.4.9.0 | [`T3CallsSuplControl.cfg`](tla/T3CallsSuplControl.cfg), [`RadioGlueControl.cfg`](tla/RadioGlueControl.cfg), [`t3_stun_pending_access.c`](probes/t3_stun_pending_access.c) | `tests/host/t3AccessTest.c:1325,1327` at `a898300ea` | `fix/dmr-t3-grant-match`: test `a898300ea`, fix `aa4a10ba8` |
 | SFR embedded LC owner | 361-1 7.1.3.0; 361-2 5.1.1.2 | [`StandaloneSfrCollision.cfg`](tla/StandaloneSfrCollision.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | `tests/host/sfrTest.c:264` at `063882e2a` (`testEngineEmbeddedOwner`) | `fix/dmr-sfr-hang-and-owner`: test `063882e2a`, fix `f05834e84` |
-| SFR hang uses Idle instead of Terminator-with-LC | 361-2 5.1.1.3; 361-1 G.2.2 | [`StandaloneSfrHang.cfg`](tla/StandaloneSfrHang.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | No test; documented deliberate deviation in [`docs/spec/sfr.md`](../docs/spec/sfr.md) | Owner decision; no fix branch or commit |
+| SFR hang uses Idle instead of Terminator-with-LC | 361-2 5.1.1.3; 361-1 G.2.2 | [`StandaloneSfrHang.cfg`](tla/StandaloneSfrHang.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | `tests/host/hotspotSfrTest.c:434` at `971317b90` (fails before the fix) | `fix/dmr-sfr-hang-terminator` (PR #1577): test `971317b90`, fix `3d8741187`; owner chose the ETSI behavior 2026-12-07 |
 | Data response at Rate 3/4 accepted | 361-1 8.2.2.3, 9.2.5 | [`response_rate34.c`](probes/response_rate34.c), `DATA-PDU` bad-response vector | `tests/host/dmrDataTest.c:560` at `b5ca0a68f` | `fix/dmr-response-rate`: test `b5ca0a68f`, fix `8b8aacfba` |
 | Blocks of one unconfirmed packet changed coding rate and were accepted | 361-3 5.3.0 | [`unconfirmed_mixed_rate.c`](probes/unconfirmed_mixed_rate.c), `PACKET` mixed-rate vector | `tests/host/dmrDataTest.c:571` fails before the fix (`fix/dmr-response-rate` 084a2bc0e) | `fix/dmr-response-rate` ce670d0c9 |
 | Distinct voice burst with the echo's FNV hash is discarded | 361-1 5.1.4.2 | [`sfr_echo_collision.c`](probes/sfr_echo_collision.c) | `tests/host/sfrTest.c:350` fails before the fix (`fix/dmr-sfr-hang-and-owner` 330f6d665) | `fix/dmr-sfr-hang-and-owner` 7d32fccb4 |
@@ -322,7 +322,7 @@ current file. “No test” is deliberate only for the two owner decisions.
 | Solicited repeater data reply waits for a quiet channel | 361-3 5.4; 361-1 5.2.1.6 | [`ChanAccessReply.cfg`](tla/ChanAccessReply.cfg) | `tests/host/dmrDataServiceTest.c:1758` at `e0dc1f627` | `fix/dmr-data-call-and-reply` (PR #1570): test `e0dc1f627`, fix `86aa8977a` |
 | Group data to the all-call ID FFFFFF rejected | 361-1 Annex A | [`data_service_all_call.c`](probes/data_service_all_call.c) | `tests/host/dmrDataServiceTest.c:309` at `af5955565` | `fix/dmr-data-all-call` (PR #1571): test `af5955565`, fix `76f818604` |
 | Raw short data sent with U_HEAD instead of R_HEAD | 361-3 6.2.1, Table 6.2 | [`data_service_raw_header.c`](probes/data_service_raw_header.c) | `tests/host/dmrDataServiceTest.c:337,342` at `105bdc274` | `fix/dmr-data-all-call` (PR #1571): test `105bdc274`, fix `72b5cb1cd` |
-| Clear Talker Alias/GPS on privacy channels | RadioFoundry privacy policy, not ETSI | [`PrivacyControl.cfg`](tla/PrivacyControl.cfg) | No test; owner decision | Owner decision, parked as bead rf-lan; no fix branch or commit |
+| Clear Talker Alias/GPS on privacy channels | RadioFoundry privacy policy, not ETSI | [`PrivacyControl.cfg`](tla/PrivacyControl.cfg) | `tests/host/dmrCallTest.c:3190,3198` at `e9a053f98` (2 failures before the fix) | `fix/dmr-privacy-no-clear-alias-gps` (PR #1576): test `e9a053f98`, fix `ef151ebf8`; owner policy 2026-12-07: never clear, not configurable |
 
 ## Audit corrections to `PLAN.md`
 
