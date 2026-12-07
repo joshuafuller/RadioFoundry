@@ -60,6 +60,23 @@ static void phex(const uint8_t *b, int n)
 		printf("%02x", b[i]);
 }
 
+static bool data_crypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
+{
+	(void)ctx; (void)alg; (void)mi; (void)data; (void)length;
+	return true;
+}
+
+static void data_header_observation(dmrDataRxResult_t result)
+{
+	const dmrDataPacket_t *p = &dmrDataRxPacket;
+	uint8_t fields[] = {result, p->dpf, p->sap, p->group, p->responseRequested, p->blocksToFollow,
+		p->padOctets, p->sendSeq, p->ddFormat, p->padBits, p->response, p->firstTry,
+		(uint8_t)(p->dst >> 16), (uint8_t)(p->dst >> 8), (uint8_t)p->dst,
+		(uint8_t)(p->src >> 16), (uint8_t)(p->src >> 8), (uint8_t)p->src};
+	phex(fields, sizeof fields);
+	putchar('\n');
+}
+
 static void unpack_dibits(const uint8_t packed[25], uint8_t dibits[98])
 {
 	for (int i = 0; i < 98; i++)
@@ -440,6 +457,95 @@ int main(void)
 				printf("%x", metric);
 		}
 		puts((clean || single) ? exp : "");
+	} else if (!strncmp(code, "datah_", 6)) {
+		uint8_t a[64] = {0}, payload = 0xaa;
+		int n = hexbytes(in, a);
+		dmrBurst_t bursts[4] = {0};
+		if (!strcmp(code, "datah_u_build")) {
+			dmrDataSetPrivacy(NULL);
+			dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, a[0], a[1] != 0, 0x010203, 0x040506,
+				&payload, 1, a[2], 0, bursts, 4);
+			phex(bursts[0].payload, 12); putchar('\n');
+		} else if (!strcmp(code, "datah_c_build")) {
+			dmrDataSetPrivacy(NULL);
+			dmrDataBuildConfirmed(a[0], 0x010203, 0x040506, &payload, 1, a[1], a[2], a[3] != 0,
+				~0ULL, 0, bursts, 4);
+			phex(bursts[0].payload, 12); putchar('\n');
+		} else if (!strcmp(code, "datah_r_build")) {
+			uint8_t flags[8];
+			memset(flags, 0xff, sizeof flags);
+			dmrDataBuildResponse(a[0], 0x010203, 0x040506,
+				(uint8_t)(64 * a[1] + 8 * a[2] + a[3]), a[4] ? flags : NULL, bursts);
+			phex(bursts[0].payload, 12); putchar('\n');
+		} else if (!strcmp(code, "datah_p_build")) {
+			dmrDataPrivacy_t privacy = {.mode = DMR_DATA_PRIVACY_ENCRYPT, .alg = a[1], .crypt = data_crypt};
+			dmrDataSetPrivacy(&privacy);
+			dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, a[0], false, 0x010203, 0x040506,
+				&payload, 1, DMR_TYPE_RATE_1_2, 0, bursts, 4);
+			dmrDataSetPrivacy(NULL);
+			phex(bursts[1].payload, 12); putchar('\n');
+		} else if (!strcmp(code, "datah_dd_build")) {
+			dmrDataBuildEtsiText(a[0] != 0, 0x010203, 0x040506, "A", a[1] != 0, 0, bursts, 4);
+			phex(bursts[0].payload, 12); putchar('\n');
+		} else if (!strcmp(code, "datah_udt_build")) {
+			dmrDataLocation_t location = {0};
+			dmrDataBuildUDTLocation(m != 0, 0x010203, 0x040506, &location, 0, bursts, 4);
+			phex(bursts[0].payload, 12); putchar('\n');
+		} else if (!strcmp(code, "datah_u_assemble") || !strcmp(code, "datah_c_assemble")) {
+			dmrDataSetPrivacy(NULL);
+			int count = !strcmp(code, "datah_u_assemble") ?
+				dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 0x010203, 0x040506,
+					&payload, 1, (uint8_t)m, 0, bursts, 4) :
+				dmrDataBuildConfirmed(DMR_SAP_IP, 0x010203, 0x040506, &payload, 1, (uint8_t)m,
+					0, true, ~0ULL, 0, bursts, 4);
+			dmrDataRxReset();
+			dmrDataRxResult_t r = DMR_DATA_RX_NONE;
+			for (int i = 0; i < count; i++) r = dmrDataRxBurst(&bursts[i]);
+			printf("%02x%02x%02x%02x\n", r, dmrDataRxPacket.length,
+			       dmrDataRxPacket.dataType, dmrDataRxPacket.data[0]);
+		} else if (!strcmp(code, "datah_parse")) {
+			dmrDataRxReset();
+			if ((a[0] & 15) == DMR_DPF_PROPRIETARY) {
+				uint8_t first[12] = {DMR_DPF_UNCONFIRMED, DMR_SAP_PROPRIETARY << 4,
+					0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x81, 0};
+				dmrBurst_t h = {.dataType = DMR_TYPE_DATA_HEADER, .length = 12};
+				uint16_t crc = dmr_crc_ccitt(first, 10) ^ 0xcccc;
+				first[10] = (uint8_t)(crc >> 8); first[11] = (uint8_t)crc;
+				memcpy(h.payload, first, 12); dmrDataRxBurst(&h);
+				memcpy(h.payload, a, 12);
+				dmrDataRxResult_t r = dmrDataRxBurst(&h);
+				uint8_t fields[] = {r, dmrDataRxPacket.privacy.present, dmrDataRxPacket.privacy.encrypted,
+					a[0] >> 4, dmrDataRxPacket.privacy.alg, dmrDataRxPacket.privacy.keyId,
+					(uint8_t)(dmrDataRxPacket.privacy.mi >> 24), (uint8_t)(dmrDataRxPacket.privacy.mi >> 16),
+					(uint8_t)(dmrDataRxPacket.privacy.mi >> 8), (uint8_t)dmrDataRxPacket.privacy.mi};
+				phex(fields, sizeof fields); putchar('\n');
+			} else {
+				dmrBurst_t h = {.dataType = DMR_TYPE_DATA_HEADER, .length = 12};
+				memcpy(h.payload, a, 12);
+				data_header_observation(dmrDataRxBurst(&h));
+			}
+		} else if (!strcmp(code, "datah_bad_dpf")) {
+			dmrDataRxReset();
+			dmrBurst_t h = {.dataType = DMR_TYPE_DATA_HEADER, .length = 12};
+			memcpy(h.payload, a, 12);
+			printf("%02x\n", dmrDataRxBurst(&h));
+		} else if (!strcmp(code, "datah_bad_bf") || !strcmp(code, "datah_bad_pad")) {
+			dmrDataRxReset();
+			dmrBurst_t h = {.dataType = DMR_TYPE_DATA_HEADER, .length = 12};
+			dmrBurst_t block = {.dataType = DMR_TYPE_RATE_1_2, .length = 12};
+			memcpy(h.payload, a, 12);
+			dmrDataRxResult_t rh = dmrDataRxBurst(&h), rb = dmrDataRxBurst(&block);
+			printf("%02x%02x\n", rh, rb);
+		} else if (!strcmp(code, "datah_bad_response_rate34")) {
+			dmrDataRxReset();
+			dmrBurst_t h = {.dataType = DMR_TYPE_DATA_HEADER, .length = 12};
+			dmrBurst_t block = {.dataType = DMR_TYPE_RATE_3_4, .length = 18};
+			memcpy(h.payload, a, 12); memcpy(block.payload, a + 12, 18);
+			dmrDataRxResult_t rh = dmrDataRxBurst(&h), rb = dmrDataRxBurst(&block);
+			printf("%02x%02x%02x\n", rh, rb, dmrDataRxPacket.length);
+		} else {
+			puts("unsupported");
+		}
 	} else if (!strncmp(code, "csbk_", 5)) {
 		uint32_t a[4] = {0};
 		uint8_t pdu[10] = {0};

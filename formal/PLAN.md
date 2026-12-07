@@ -30,8 +30,9 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed); fix keeps the second copy for burst F only (#1559) |
 | 13 | CSBK and MBC PDUs, including Tier III | Lean + C + TLA+ | 361-1 7.2/7.4; 361-2 7; 361-4 7 | `dmrData.c`, `dmrDataService.c`, `dmr_lc.c`, `t3_pdu.c` | high | high | done: typed round trips and ranges; 7,551 vectors agree; field-width mutant rejected; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration, random access and calls | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: access findings plus a source-own grant for the wrong requested call is accepted (C confirmed) |
+| 22 | Data headers, responses and remaining air-input parsers | Lean + C | 361-1 8.2, 9.2 | `dmrData.c`, `dmrDataService.c` | high | medium | done: typed header round trips; 3,393 vectors agree; response parser accepts a Rate 3/4 C_RDATA block (C confirmed) |
 
-Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, data PDUs, then the modem driver contracts.
+Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, then the modem driver contracts.
 
 ## What the firmware implements, by clause (audit 2026-12-06)
 
@@ -47,7 +48,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 7.3 / D.2 idle message | not found | - |
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
-| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
+| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | typed Lean round trips, C build/parse vectors, CRC values and last-PDU order; Rate 3/4 response block accepted |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |
 | 361-2 5.3 call alert, radio check | yes (dmrDataService) | Lean/C wire vectors plus TLA+ request/reply behavior |
