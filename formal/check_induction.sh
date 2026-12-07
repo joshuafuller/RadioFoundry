@@ -5,9 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 target=${1:-}
+mutant_length=1
 case "$target" in
 	SyncWindow) model=WakeInduction setup=TimerSetup stem=Timer ;;
 	WakeBudget) model=WakeInduction setup=BudgetSetup stem=Budget ;;
+	TermFollowsBurstF) model=CallTxInduction setup=CallSetup stem=Boundary; mutant_length=2 ;;
 	*) echo "unknown induction target: $target" >&2; exit 2 ;;
 esac
 
@@ -32,8 +34,8 @@ cp -- ./*.tla "$scratch"
 cd "$scratch"
 patch --quiet --batch --fuzz=0 -p0 < "$mutant"
 status=0
-check mutant "${stem}IndInv" "$target" 1 || status=$?
-if [[ $status != 12 ]] || ! rg -q 'State 1: state invariant [0-9]+ violated' "$out/mutant.log"; then
+check mutant "${stem}IndInv" "$target" "$mutant_length" || status=$?
+if [[ $status != 12 ]] || ! rg -q 'State [1-9][0-9]*: state invariant [0-9]+ violated' "$out/mutant.log"; then
 	cat "$out/mutant.log"
 	echo "$target: expected a successor-state invariant violation" >&2
 	exit 1

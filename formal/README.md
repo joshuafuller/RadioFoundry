@@ -9,8 +9,9 @@ Models written from the public standards only, checked against the C code.
 The following checks cover arbitrarily long executions of the indicated models, not the firmware or RF.
 Apalache 0.63.0 checks `Init => Invariant` at length zero, then `IndInv /\ Next => Invariant'` at length
 one. `IndInv` generates arbitrary typed states satisfying the invariant, not states reached by a short run.
-Stuttering preserves state invariants. Each mutant must violate the named property in the successor of
-the same induction check. A tool, parse, or type error does not count. The runner leaves logs and mutant
+Stuttering preserves state invariants. Each mutant must violate the named property after a step from
+the same induction states. The boundary mutant takes two steps (queue and transmit). A tool, parse, or
+type error does not count. The runner leaves logs and mutant
 traces under `build/formal/induction/`.
 
 Use the official Apalache 0.63.0 release under `~/.local/share` or set `APALACHE` to the absolute path of
@@ -20,6 +21,11 @@ its `apalache-mc` launcher. Run the commands below from the repository root.
 |---|---|---|---|
 | `SyncWindow` | `Wake`, all five scenarios, 360 ms fix enabled, arbitrary natural attempt budget | `formal/check_induction.sh SyncWindow` | 600 ms timer leaves a sent wake listening at 360 ms |
 | `WakeBudget` | `Wake`, all five scenarios, entry budget check enabled, arbitrary natural attempt budget per wake cycle | `formal/check_induction.sh WakeBudget` | Off-by-one admits a wake at an already exhausted budget |
+| `TermFollowsBurstF` | `CallTx`, fixed variants, four-burst FIFO lead, arbitrary voice count | `formal/check_induction.sh TermFollowsBurstF` | Removing the voice guard permits an EOT after only headers |
+
+`TermFollowsBurstF` strengthens `TermAfterF`. A count divisible by six includes zero, so the fixed model
+requires a real preceding F. The step checks the FIFO's header prefix and A–F ordering, including when
+timeout truncates the FIFO. `termF` is an observer of the previous air burst and does not gate transmission.
 
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 

@@ -6,26 +6,51 @@
 \* The modem drains a FIFO at one burst per 60 ms. Burst A owns the whole PDU selected for its B-E; the
 \* copy/arm handoff is TxEmbLc's scope. No PI, access/wake-up signaling, or receiver-side burst loss here.
 EXTENDS Naturals, Sequences
-CONSTANTS Scenario, Inband, Losses, Fixed, BreakRekey
+CONSTANTS
+  \* @type: Str;
+  Scenario,
+  \* @type: Bool;
+  Inband,
+  \* @type: Bool;
+  Losses,
+  \* @type: Bool;
+  Fixed,
+  \* @type: Bool;
+  BreakRekey
+\* @typeAlias: lc = {tag: Str, body: Str};
+\* @typeAlias: burst = {kind: Str, idx: Int, sync: Str, lc: $lc};
 Headers == 3      \* DMR_CALL_TX_HEADERS (one terminator, DMR_CALL_TX_TERMINATORS)
 Ahead == 4        \* DMR_CALL_TX_MAX_INFLIGHT; the HAL queue holds at least eight
 TailHolds == 3    \* DMR_CALL_TX_TAIL_HOLDS
-VoiceLc(n) == <<"call", IF n = 1 THEN <<0, 0, 0, 9997041, 91>> ELSE <<3, 0, 0, 9997041, 9997031>>>>
-NoLc == <<"none", 0>>
-Rotation == IF Inband THEN <<<<"alias", 1>>, <<"alias", 2>>, <<"GPS", 1>>>> ELSE <<>>
+\* The model only compares LCs for equality and reads their kind.
+Lc(tag, body) == [tag |-> tag, body |-> body]
+VoiceLc(n) == Lc("call", IF n = 1 THEN "0/0/0/9997041/91" ELSE "3/0/0/9997041/9997031")
+NoLc == Lc("none", "")
+\* @type: Seq($lc);
+Rotation == IF Inband THEN <<Lc("alias", "1"), Lc("alias", "2"), Lc("GPS", "1")>> ELSE <<>>
+\* @type: (Str, Int, Str, $lc) => $burst;
 Burst(k, i, sync, lc) == [kind |-> k, idx |-> i, sync |-> sync, lc |-> lc]
 Header(lc) == Burst("H", 0, "data", lc)
 Term(lc) == Burst("T", 0, "data", lc)
 Voice(i, lc) == Burst("V", i, IF i = 0 THEN "voice" ELSE "none", IF i \in 1..4 THEN lc ELSE NoLc)
 EmptyAir == [h |-> 0, v |-> 0, t |-> 0, header |-> NoLc, frag |-> NoLc,
-             last |-> Burst("-", 0, "none", NoLc), prevInband |-> FALSE, inband |-> FALSE]
+             last |-> Burst("-", 0, "none", NoLc), prevInband |-> FALSE, inband |-> FALSE, termF |-> FALSE]
 NewCall(n, busy, warm, oldEmb) ==
   [phase |-> "on", n |-> n, ptt |-> TRUE, stop |-> "", busy |-> busy, warm |-> warm,
    holds |-> 0, due |-> FALSE, limit |-> 0,
    tot |-> FALSE, lateTail |-> FALSE, h |-> Headers, i |-> 0, sf |-> 0, want |-> 0, lc |-> VoiceLc(n),
    emb |-> IF BreakRekey /\ n = 2 THEN oldEmb ELSE VoiceLc(n),
    miss |-> 0, drop |-> FALSE, stalled |-> FALSE]
-VARIABLES c, q, air
+VARIABLES
+  \* @type: {phase: Str, n: Int, ptt: Bool, stop: Str, busy: Bool, warm: Bool, holds: Int,
+  \*          due: Bool, limit: Int, tot: Bool, lateTail: Bool, h: Int, i: Int, sf: Int, want: Int,
+  \*          lc: $lc, emb: $lc, miss: Int, drop: Bool, stalled: Bool};
+  c,
+  \* @type: Seq($burst);
+  q,
+  \* @type: {h: Int, v: Int, t: Int, header: $lc, frag: $lc, last: $burst, prevInband: Bool,
+  \*          inband: Bool, termF: Bool};
+  air
 vars == <<c, q, air>>
 Init == c = [NewCall(0, FALSE, FALSE, NoLc) EXCEPT !.phase = "idle", !.ptt = FALSE] /\ q = <<>> /\ air = EmptyAir
 
@@ -59,7 +84,8 @@ Rekey == c.phase \in {"on", "drain"} /\ Scenario = "control" /\ c.n = 1 /\ ~c.pt
          /\ c' = [c EXCEPT !.ptt = TRUE] /\ UNCHANGED <<q, air>>
 
 TailAllowed == ~c.tot /\ c.stop = "ptt" /\ c.holds < TailHolds /\ c.busy
-AtEnd == c.stop # "" /\ c.i = 0 /\ ~TailAllowed
+HasVoice == air.v > 0 \/ \E j \in DOMAIN q : q[j].kind = "V"
+AtEnd == c.stop # "" /\ c.i = 0 /\ ~TailAllowed /\ (~Fixed \/ HasVoice)
 \* In the fault-free control also exercise a starved source: tx_fill waits if more than one burst is queued.
 CanFill == Len(q) < Ahead /\ (c.h > 0 \/ AtEnd \/ c.warm \/ Len(q) <= 1)
 Want == IF Len(Rotation) > 0 /\ c.sf % 2 = 1 THEN 1 + ((c.sf \div 2) % Len(Rotation)) ELSE 0
@@ -89,14 +115,17 @@ Poll == c.phase = "on" /\ ~TotDue /\ ~ForcedRelease /\
 LoseRepeater == Scenario = "drop" /\ Losses /\ c.phase = "on" /\ c.stop = "" /\ c.miss = 0
                 /\ air.v \in 1..6 /\ Len(q) = Ahead
                 /\ c' = [c EXCEPT !.miss = 1] /\ UNCHANGED <<q, air>>
+\* @type: ($burst) => {h: Int, v: Int, t: Int, header: $lc, frag: $lc, last: $burst,
+\*                      prevInband: Bool, inband: Bool, termF: Bool};
 OnAir(b) == [air EXCEPT !.last = b,
+             !.termF = IF b.kind = "T" THEN air.last.kind = "V" /\ air.last.idx = 5 ELSE @,
              !.h = IF b.kind = "H" THEN @ + 1 ELSE @,
              !.header = IF b.kind = "H" /\ air.h = 0 THEN b.lc ELSE @,
              !.v = IF b.kind = "V" THEN @ + 1 ELSE @,
              !.t = IF b.kind = "T" THEN @ + 1 ELSE @,
              !.frag = IF b.kind = "V" /\ b.idx = 1 THEN b.lc ELSE @,
              !.prevInband = IF b.kind = "V" /\ b.idx = 4 THEN air.inband ELSE @,
-             !.inband = IF b.kind = "V" /\ b.idx = 4 THEN b.lc[1] # "call" ELSE @]
+             !.inband = IF b.kind = "V" /\ b.idx = 4 THEN b.lc.tag # "call" ELSE @]
 Slot == Len(q) > 0 /\ (c.phase = "drain" \/ (c.phase = "on" /\ ~CanFill))
         /\ ~TotDue /\ ~ForcedRelease /\ ~DropDue
         /\ air' = OnAir(Head(q)) /\ q' = Tail(q)
@@ -125,6 +154,7 @@ VoiceOrder == air.last.kind = "V" =>
 \* TS 102 361-1 5.1.2.3: data SYNC in "the burst immediately following the end of a voice superframe".
 \* TS 102 361-2 5.2.1.1/5.2.2.1 and 5.2.1.3.3.6: send the entire last superframe "through voice burst F".
 TermAfterF == air.last.kind = "T" => air.v % 6 = 0 /\ air.last.sync = "data"
+TermFollowsBurstF == TermAfterF /\ (air.last.kind = "T" => air.termF)
 
 \* TS 102 361-2 5.2.1.1: "then sending the Group Voice Channel User ... LC Message" (5.2.2.1 for individual).
 \* One terminator is the firmware contract when the modem can drain; a hard stall is an abort, not an EOT.

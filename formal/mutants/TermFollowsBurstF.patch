@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Treat a header-only call as if its last voice superframe had finished.
+--- CallTx.tla
++++ CallTx.tla
+@@ -1 +1 @@
+-AtEnd == c.stop # "" /\ c.i = 0 /\ ~TailAllowed /\ (~Fixed \/ HasVoice)
++AtEnd == c.stop # "" /\ c.i = 0 /\ ~TailAllowed
