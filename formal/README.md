@@ -159,13 +159,13 @@ RC fields and the LCSS selector. The complete lane agrees on 146,316 vectors.
 
 ```
 soft-bptc seed=36119696 clean=500/500 hard-correctable=2000/2000 invalid-refused=500/500 random-accepted=2000/4000
-soft-comb seed=36119696 no-worse=1000/1000 crc-gated=1/1
-soft-decoders: checks=9003 failures=0
+soft-comb seed=36119696 recovered=128/128 equal-kept=1 score-kept=1 different-separated=1
+soft-decoders: checks=7134 failures=0
 ```
 
 Thus an error-free soft BPTC input equals `dmrFecBptcDecodeR`; every sampled pattern the hard decoder corrects has
-the same output; and `dmrSoftBptcDecode` with the CRC callback never reports a payload whose CRC fails. Combining two
-copies with independently sampled hard-correctable errors never makes the caller's correct payload worse.
+the same output; and `dmrSoftBptcDecode` with the CRC callback never reports a payload whose CRC fails. The combiner
+recovers independently noisy copies, keeps equal or better chip payloads and separates different bursts.
 
 Contract note, not a finding: `dmrSoftCombTake` checks the BPTC codeword and score, not the decoded control PDU's
 CRC, so its output is unverified. Staging and combining run only after the chip reports a failed CRC. Callers must
