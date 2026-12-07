@@ -27,6 +27,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 18 | Hotspot network stream to air | TLA+ | 361-1 5.1, 9.1 | `mmdvm.c`, `hotspotSplit.c` | high | medium | done: voice order and index, terminator loss/duplicate, SFR embedded LC (8 of 10 C confirmed) |
 | 19 | Hotspot RF call to network | TLA+ | 361-1 5.1, 7.1.3; 361-2 5.2 | `hotspotUplink.c`, `sfr.c`, `sfrRunner.c` | high | medium | done: split passes; SFR trunk breaks ordering, call closure and LC ownership; combined passes |
 | 20 | Channel, zone and VFO switching state | TLA+ | 361-1 5.1.4, 7.1.1, 9.3.1; 361-2 5.2.1.1, 7.1.1 | `radio_sm.c`, `dmr_call.c` | high | medium | done: target changes accepted during TX while the on-air LC keeps the old destination (C confirmed) |
+| 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed) |
 | 13 | CSBK and Tier III PDUs | Lean | 361-4 7 | `t3_pdu.c` | medium | high | done: 7,152 vectors agree, 13 mutants killed; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 
@@ -55,7 +56,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-2 5.4 talker alias, GPS | yes | yes (one finding) |
 | 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |
 | 361-2 6.2 wide area timing | not found | - |
-| 361-2 6.3 RC transmitter interrupt (cease) | yes | no |
+| 361-2 6.3 RC transmitter interrupt (cease) | yes | yes (TLA+; single-command C finding) |
 | 361-3 5.3 unconfirmed data | yes | TLA+ text-message send/receive model with loss, duplicate and reorder known answers |
 | 361-3 5.4 confirmed data | yes | TLA+ sender and receive models with known answers (findings) |
 | 361-3 5.6 UDP/IPv4 header compression | yes | no |
