@@ -10,7 +10,8 @@ printing, UI-only functions, and generic radio behavior that merely happens to r
 The clause column names the requirement implemented by the function. `Product` means a RadioFoundry or host
 protocol with no ETSI requirement. `Codec` means the AMBE bit coding is implemented code but is outside the supplied
 ETSI DMR texts. A function is **covered** only when a formal model follows it by name, or `run_fec.sh` compares that
-function's output. A proof of a neighboring function does not count. `Partial` and `In progress` count as uncovered.
+function's output. A proof of a neighboring function does not count. A `Partial, N covered` row credits exactly N
+named functions; an `In progress` row credits none.
 
 ## Evidence keys
 
@@ -40,23 +41,63 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 | `HOT-NET` | `tla/HotspotNet.tla` with `HotspotNetControl.cfg`, `HotspotNetSfrControl.cfg`, and named fault/fixed configs |
 | `HOT-UP` | `tla/HotspotUplink.tla` with `HotspotUplinkSplit.cfg`, `HotspotUplinkTrunk.cfg`, `HotspotUplinkCombined.cfg`, and mutant configs |
 | `CHANNEL` | `tla/ChannelState.tla` with `ChannelStateControl.cfg`, `ChannelStateFixed.cfg`, `ChannelStateModem.cfg`, and named mutant configs |
+| `PRIVACY` | `lean/DmrFec/Privacy.lean`, the privacy kinds in `run_fec.sh`, and `tla/Privacy.tla` with its control/fixed/known-answer configs |
+| `UDP-IP` | `lean/DmrFec/UdpIp.lean`; `run_fec.sh` kinds `udpc_encode`, `udpc_round`, `udpc_path`, and `udpc_decode_observe` |
+| `DATA-PDU` | `lean/DmrFec/DataPdu.lean`; `run_fec.sh` kinds `datah_*` and the seven mutants in `mutants/datapdu.tsv` |
+| `BS-OUT` | `lean/DmrFec/BsOutbound.lean`, the `bs_*` vectors, and `tla/BsOutbound.tla` with its control/fixed/known-answer configs |
+| `T3-CALLS` | `tla/T3Calls.tla` with call and supplementary-service control/fixed/known-answer configs |
+| `SFR-ROLE` | `tla/StandaloneSfr.tla` with its control, hang, collision, and mutant configs |
+| `MODEM` | `tla/ModemContract.tla` with its control/fixed/known-answer configs and `probes/modem_rc_tap_collision.c` |
 
 ## Summary
 
-`In progress` is not credited as covered until its model and comparison land.
+`Covered` counts only functions directly named by a model or compared by the harness. `Uncovered` is arithmetic, not a
+claim that the function needs an ETSI proof: it also includes out-of-scope and low-value code. An area is `REMAINING`
+if any uncovered high-value function in it decides an on-air bit or an ETSI state transition.
 
-| Area | Functions | Covered | Uncovered |
-|---|---:|---:|---:|
-| AMBE air FEC and voice queues | 37 | 0 | 37 |
-| Link control, FEC, and soft decoding | 102 | 102 | 0 |
-| Conventional call, privacy, and emergency | 152 | 49 | 103 |
-| Packet data and application protocols | 280 | 50 | 230 |
-| BS outbound, SFR, and slot epoch | 89 | 8 | 81 |
-| Tier III | 164 | 30 | 134 |
-| Hotspot and MMDVM | 166 | 16 | 150 |
-| Radio DMR glue | 99 | 13 | 86 |
-| Modem DMR engines | 236 | 3 | 233 |
-| **Total** | **1,325** | **271** | **1,054** |
+| Area | Functions | Covered | Uncovered | Status | Governing fact or artifacts |
+|---|---:|---:|---:|---|---|
+| AMBE air FEC and voice queues | 37 | 0 | 37 | OUT OF SCOPE | AMBE 49-to-72 FEC, vocoder queues, and concealment are DVSI/product behavior; 361-1 6.1 fixes the 216-bit socket and frame order, which the call/air models cover. |
+| Link control, FEC, and soft decoding | 102 | 102 | 0 | PROVED | `FEC-GEN`, `FEC-FIELDS`, `FEC-CRC`, `FEC-RC`, `FEC-SOFT`, `LC`, and `CSBK`. |
+| Conventional call, privacy, and emergency | 152 | 60 | 92 | REMAINING | `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `SUPP`, `CHANNEL`, and `PRIVACY` prove the named paths; the remaining on-air classifiers and mixed call/privacy state are not all directly covered. |
+| Packet data and application protocols | 280 | 58 | 222 | REMAINING | `FEC-CRC`, `CNF-RX`, `CNF-TX`, `TEXT`, `UDP-IP`, and `DATA-PDU` cover the named bearer paths; packet construction/parsing and bearer lifecycle still contain uncovered ETSI decisions. |
+| BS outbound, SFR, and slot epoch | 89 | 11 | 78 | REMAINING | `HOT-NET`, `HOT-UP`, `BS-OUT`, and `SFR-ROLE` cover the named paths; runner scheduling and slot-epoch decisions remain. |
+| Tier III | 170 | 55 | 115 | REMAINING | `T3-PDU`, `T3-ACCESS`, `T3-CALLS`, and `T3-SUPL` cover the named paths; channel-plan, system, hunting, voting, and data-lifecycle decisions remain. |
+| Hotspot and MMDVM | 166 | 17 | 149 | REMAINING | `TRELLIS`, `HOT-NET`, `HOT-UP`, and `BS-OUT` cover the named air paths; frame conversion and split scheduling still decide ETSI bits/timing. |
+| Radio DMR glue | 99 | 14 | 85 | REMAINING | `CHANNEL` and `SFR-ROLE` cover the named paths; DMR/Tier III data, emergency, denial, and timer glue still drives ETSI transitions. |
+| Modem DMR engines | 236 | 3 | 233 | REMAINING | `TX-LC` and `MODEM` establish the bounded event contract, but receive classification, LC freshness, slot/CC/RC state, and BS emission remain beyond that contract. |
+| **Total** | **1,331** | **320** | **1,011** |  |  |
+
+The total includes all 170 Tier III names in the function map. Local helpers are functions too; a public caller's proof
+does not make them disappear from the denominator.
+
+## Scope dispositions
+
+These dispositions apply only to the named kinds. A mixed function-map row stays `REMAINING` when any member decides
+an on-air bit or ETSI state transition.
+
+| Status | Function groups | Reason |
+|---|---|---|
+| OUT OF SCOPE | MMDVM/hotspot host framing, commands, extensions, and host detection | The MMDVM serial protocol is not ETSI TS 102 361. The DMR bursts it carries are covered under hotspot, BS outbound, FEC, and call areas. |
+| OUT OF SCOPE | LRRP, ARS, zone share, Ethernet/IP gateway, and application queue semantics | These are application payloads or product services. Only their TS 102 361-3 bearer fields and state are in scope. |
+| OUT OF SCOPE | AMBE codec FEC, vocoder queues, and concealment | The 49-to-72 AMBE format is a DVSI format. TS 102 361-1 6.1 specifies the DMR voice socket and ordering, not the codec FEC. |
+| OUT OF SCOPE | Modem register/bus sequences, RF switching, and undocumented chip reports | These are hardware contracts. Formal DMR scope begins at the normalized `hal_dmr_modem` event contract in `MODEM`; any driver logic that chooses an air bit or ETSI transition remains in scope. |
+| OUT OF SCOPE | TS 102 361-2 wide-area timing and TS 102 361-4 facilities absent from RadioFoundry | The scope is existing RadioFoundry code. No model is required for an unimplemented optional feature unless implemented code depends on it. |
+| OUT OF SCOPE | Partitioned All-MS/All-talkgroup addressing | RadioFoundry implements the non-partitioned Annex A scheme; partitioned All-ID addressing is not selected or implemented. |
+| OUT OF SCOPE | Proprietary privacy transforms and the clear Talker Alias/GPS policy | ETSI specifies PI transport and privacy indication, which `PRIVACY` covers. Cipher formats and the owner's clear-metadata policy are not ETSI requirements. |
+| LOW VALUE | UI/view updates, statistics/counters, printing/diagnostics, pure getters/setters, formatting, and configuration/persistence glue with no air-interface effect | These do not choose an on-air bit or an ETSI state transition. |
+
+## Remaining high-value rows
+
+| Area | Remaining high-value function groups | Governing clauses |
+|---|---|---|
+| Conventional call, privacy, and emergency | Full-LC voice classification; mixed receive/late-entry/privacy sequencing and call timers not directly named by the landed models | 361-1 5.1-5.2, 7.1.2, 9.3; 361-2 5.1-6.3 |
+| Packet data and application protocols | Packet block counts/padding, unconfirmed and response lifecycle, header/body rejection, IP/UDP reconstruction, and data privacy transport | 361-1 8.2, 9.2; 361-3 5.3-5.7 |
+| BS outbound, SFR, and slot epoch | Remaining BS field generation, SFR runner ownership/timing, gap fill, echo filtering, framing conversion, and slot-epoch tracking | 361-1 4.5, 5.1.1-5.1.2, 7.1.3-7.1.4, 9.1; 361-2 5.1-5.2 |
+| Tier III | Channel-plan lookup, system/auth/backoff helpers, hunt/vote state, and the unmodeled parts of supplementary and packet-data lifecycle | 361-4 6.2-6.6, Annex C-D |
+| Hotspot and MMDVM | Rate 1/2 and Rate 1 frame conversion, uplink close/loss behavior, and split slot-clock/schedule/framing decisions | 361-1 5.1, 7.1, 9.1, B.1-B.2; 361-2 5.2 |
+| Radio DMR glue | Tier III retune/follow/access, conventional and packet-data transmit admission, emergency/stun/kill handling, and protocol timers | 361-1 5.1, 8.2, 9.2; 361-2 5.2-6.1; 361-3 5-6; 361-4 6.3-6.6 |
+| Modem DMR engines | Receive decoding/classification, LC freshness, slot/color-code/RC tracking, TX/listen ordering beyond the bounded contract, and BS slot emission | 361-1 4.5, 5.1, 6.4, 7.1, 9.1-9.3 |
 
 ## Function map
 
@@ -105,15 +146,15 @@ of scope.
 |---|---|---:|---|---|
 | `core/dmr/call/dmr_call.c` | `on_event`, `rx_end`, `rx_lc`, `rx_late_entry`, `rx_embedded`, `rx_header_lc`, `cc_other`, `rx_burst`, `tx_terminate`, `tx_deny`, `repeater_up`, `voice_channel_busy`, `tx_put`, `tx_superframe_lc`, `tx_tail_hold`, `tx_fill`, `tx_start_voice`, `tx_wakeup`, `tx_rewake`, `tx_access`, `data_end`, `tx_start_data`, `tx_ptt_pressed`, `tx_ptt_released`, `tx_finished`, `tx_poll`, `rc_heard`, `handle_event`, `dmr_call_configure`, `dmr_call_ptt`, `dmr_call_poll`, `dmr_call_channel_clear`, `dmr_call_data_tx` | 33 | 361-1 5.1.2, 5.2, 6.4, 7.1.3; 361-2 5.1, 5.2, 6.1, 6.3 | Yes: `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `CHANNEL` |
 | `core/dmr/call/dmr_call.c` | `group_listened`, `own_echo`, `rx_accept`, `rx_recheck`, `modem_config`, `modem_apply`, `dmr_call_start`, `dmr_call_stop` | 8 | 361-1 Annex A, 5.1.4; 361-2 5.2-5.3; monitor/start-stop policy is Product | Yes: `CALL-RX`, `CHANNEL` |
-| `core/dmr/call/dmr_call.c` | `dmo_timing`, `rx_resuming`, `crypt_advance`, `crypt_rx`, `rx_play`, `frames_bad`, `dual_drain`, `dual_flush`, `dual_take`, `dual_other`, `rx_voice`, `rx_pi_header`, `tx_pi_header`, `tx_data_fill`, `view_update`, `sink_lost`, `source_end` | 17 | Same call clauses; PI header 361-1 7.1.2; dual-path and display policy are Product | No |
+| `core/dmr/call/dmr_call.c` | `dmo_timing`, `rx_resuming`, `crypt_advance`, `crypt_rx`, `rx_play`, `frames_bad`, `dual_drain`, `dual_flush`, `dual_take`, `dual_other`, `rx_voice`, `rx_pi_header`, `tx_pi_header`, `tx_data_fill`, `view_update`, `sink_lost`, `source_end` | 17 | Same call clauses; PI header 361-1 7.1.2; dual-path and display policy are Product | Partial, 4 covered: `crypt_advance`, `crypt_rx`, `rx_pi_header`, `tx_pi_header` by `PRIVACY` |
 | `core/dmr/call/dmr_call.c` | `lock_slot`, `modem_cc_filter` | 2 | 361-1 5.1.4 logical-channel selection; monitor filter policy is Product | Yes: `CHANNEL` |
 | `core/dmr/call/dmr_call.c` | `reply_running`, `effective_target`, `set_reply`, `sfr_user`, `sfr_both`, `sfr_dualpath_rx`, `cc_known`, `ts_known`, `tx_sync`, `transmitting`, `tx_waiting`, `evq_reset`, `le_reset`, `dual_pop`, `pi_mi`, `tx_inflight`, `dmr_call_set_wake`, `data_receiving`, `dmr_call_set_tx_listen`, `dmr_call_set_tx_gps`, `dmr_call_reply_cancel` | 21 | Same call clauses; state predicates, late-entry queues, PI state, and modem controls | No |
 | `core/dmr/call/dmr_call.c` | `elapsed`, `before`, `same_target`, `fade_ms`, `reply_window_s`, `sfr_direct`, `dmr_call_init`, `dmr_call_short_lc`, `dmr_call_tick_at` | 9 | Same call clauses; protocol timers, target matching, SFR choice, Short LC input, and state-machine tick | No |
 | `core/dmr/call/dmr_lc.c` | `dmr_lc_is_voice` | 1 | 361-1 9.3 full-LC opcode classification | No |
 | `core/dmr/call/dmr_lc.c` | `gps_cos`, `gps_sqrt`, `gps_bearing`, `gps_float`, `dmr_gps_range` | 5 | 361-2 7.2.15-7.2.17 GPS decode and range/bearing calculation | No |
-| `core/dmr/dmrAes.c` | `xtime`, `aes256Init`, `aes256Encrypt`, `dmrAesMiNext`, `dmrAesIv`, `dmrAesBurstKeystream`, `dmrAesApplyBurst`, `txLateEntry`, `dmrAesStateInit`, `dmrAesSetTx`, `dmrAesTxKey`, `use_key`, `dmrAesSeqInit`, `dmrAesSeqStart`, `dmrAesSeqAdvance`, `dmrAesSeqSettle`, `dmrAesSeqSeed`, `dmrAesSeqReserve`, `dmrAesNewMi`, `dmrAesFindKey`, `dmrAesCallHook` | 21 | 361-1 7.1.2 defines PI transport; AES/MI/keystream behavior is implemented code outside the supplied ETSI algorithm definitions | No |
+| `core/dmr/dmrAes.c` | `xtime`, `aes256Init`, `aes256Encrypt`, `dmrAesMiNext`, `dmrAesIv`, `dmrAesBurstKeystream`, `dmrAesApplyBurst`, `txLateEntry`, `dmrAesStateInit`, `dmrAesSetTx`, `dmrAesTxKey`, `use_key`, `dmrAesSeqInit`, `dmrAesSeqStart`, `dmrAesSeqAdvance`, `dmrAesSeqSettle`, `dmrAesSeqSeed`, `dmrAesSeqReserve`, `dmrAesNewMi`, `dmrAesFindKey`, `dmrAesCallHook` | 21 | 361-1 7.1.2 defines PI transport; AES/MI/keystream behavior is implemented code outside the supplied ETSI algorithm definitions | Partial, 6 covered by `PRIVACY`: `aes256Init`, `aes256Encrypt`, `dmrAesMiNext`, `dmrAesIv`, `dmrAesBurstKeystream`, `dmrAesApplyBurst` |
 | `core/dmr/dmrAes.c` | `dmrAesWipe`, `dmrAesSeqReserved`, `dmrAesSeqDropPending`, `dmrAesClearKeys`, `dmrAesSetKey` | 5 | PI/key lifecycle supporting 361-1 7.1.2; cipher/key policy is implemented code | No |
-| `core/dmr/dmrPrivacy.c` | `dmrPrivacyServiceOptions`, `dmrPrivacyFID`, `dmrPrivacyLCIsPrivate`, `golay23`, `c1Scramble`, `dmrPrivacyAmbeEncode`, `dmrPrivacyAmbeExtract`, `frameIsClearForAnytone`, `motorolaVoiceFrame`, `anytoneVoiceFrame`, `motorolaData`, `dmrPrivacyDataCrypt`, `dmrPrivacyApplyBurst`, `dmrPrivacyCallHook`, `dataCrypt`, `dmrPrivacyDataConfig`, `dmrPrivacyKeyIsValid` | 17 | 361-2 7.2.1 privacy indication; proprietary basic-privacy transforms are implemented code | No |
+| `core/dmr/dmrPrivacy.c` | `dmrPrivacyServiceOptions`, `dmrPrivacyFID`, `dmrPrivacyLCIsPrivate`, `golay23`, `c1Scramble`, `dmrPrivacyAmbeEncode`, `dmrPrivacyAmbeExtract`, `frameIsClearForAnytone`, `motorolaVoiceFrame`, `anytoneVoiceFrame`, `motorolaData`, `dmrPrivacyDataCrypt`, `dmrPrivacyApplyBurst`, `dmrPrivacyCallHook`, `dataCrypt`, `dmrPrivacyDataConfig`, `dmrPrivacyKeyIsValid` | 17 | 361-2 7.2.1 privacy indication; proprietary basic-privacy transforms are implemented code | Partial, 1 covered: `dmrPrivacyApplyBurst` by `PRIVACY` |
 | `core/dmr/dmrPrivacy.c` | `parity`, `bitsToWord`, `wordToBits`, `interleaveIndex` | 4 | Implemented basic-privacy transform helpers outside the supplied ETSI algorithm definitions | No |
 | `core/dmr/dmr_emergency.c` | `set_state`, `stop`, `begin_call`, `start`, `dmr_emergency_tick`, `dmr_emergency_heard` | 6 | 361-2 7.2.1 emergency voice option; alarm exchange is Product | Yes: `SUPP` |
 | `core/dmr/dmr_emergency.c` | `dmr_emergency_start`, `dmr_emergency_cancel`, `dmr_emergency_dismiss` | 3 | Product emergency-key/hot-mic lifecycle | No |
@@ -122,18 +163,18 @@ of scope.
 
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
-| `core/dmr/dmrData.c` | `dmrDataIdAddress`, `dmrDataPeripheralAddress`, `dmrDataIpIsId` | 3 | 361-3 5.1.1, 7.2 | No |
+| `core/dmr/dmrData.c` | `dmrDataIdAddress`, `dmrDataPeripheralAddress`, `dmrDataIpIsId` | 3 | 361-3 5.1.1, 7.2 | Partial, 2 covered: `dmrDataIdAddress`, `dmrDataPeripheralAddress` by `UDP-IP` |
 | `core/dmr/dmrData.c` | `dmrDataCRC32`, `crc16`, `addCRC16`, `checkCRC16`, `dmrDataCheckCRC16` | 5 | 361-1 B.3.8, B.3.9, B.3.12 | Yes: `FEC-CRC`, `T3-PDU` |
 | `core/dmr/dmrData.c` | `txEncrypts`, `dmrDataSetPrivacy`, `isPrivacyHeader`, `parsePrivacyHeader`, `dmrDataPrivacyEncrypted`, `dmrDataPrivacyAllows`, `txPrivacy`, `rxDecrypt`, `dmrDataPrivacyBursts` | 9 | 361-1 7.1.2, 9.2 data privacy header; cipher policy is implemented code | No |
 | `core/dmr/dmrData.c` | `dmrDataBuildCSBK`, `dmrDataRadioCheckKind`, `dmrDataBuildRadioCheck`, `dmrDataRadioCheckDst`, `dmrDataBuildCSBKAnswer` | 5 | 361-1 7.2, B.3.12; conventional supplementary exchange is Product | Yes: `CSBK`, `SUPP` |
 | `core/dmr/dmrData.c` | `crc9Mask`, `dmrDataBuildPacket`, `dmrDataBuildResponse`, `dmrDataBuildResponseAck`, `dmrDataBuildConfirmed`, `dmrDataCRC9` | 6 | 361-1 8.2, 9.2, B.3.9-B.3.12 | Yes: `FEC-CRC` |
-| `core/dmr/dmrData.c` | `dmrDataBlockLength`, `blocksFor`, `fullUDPLength`, `dmrDataBuildPreambles`, `dmrDataPacketBursts`, `dmrDataBuildUDTLocation`, `dmrDataConfirmedBlockData`, `dmrDataConfirmedBlocks` | 8 | 361-1 8.2, 9.2; 361-3 5.3-5.4; 361-4 6.5 | No |
-| `core/dmr/dmrData.c` | `onesComplementSum`, `ipHeader`, `ipTtl`, `udpcPortId`, `isAppPort`, `dmrDataUdpCompress`, `dmrDataCompressUDPHeader`, `addressIds`, `encodeUDP`, `dmrDataEncodeIP` | 10 | 361-3 5.6, 7.1-7.2 | **In progress**: compressed UDP/IPv4 Lean lane |
+| `core/dmr/dmrData.c` | `dmrDataBlockLength`, `blocksFor`, `fullUDPLength`, `dmrDataBuildPreambles`, `dmrDataPacketBursts`, `dmrDataBuildUDTLocation`, `dmrDataConfirmedBlockData`, `dmrDataConfirmedBlocks` | 8 | 361-1 8.2, 9.2; 361-3 5.3-5.4; 361-4 6.5 | Partial, 2 covered: `fullUDPLength` by `UDP-IP`; `dmrDataBuildUDTLocation` by `DATA-PDU` |
+| `core/dmr/dmrData.c` | `onesComplementSum`, `ipHeader`, `ipTtl`, `udpcPortId`, `isAppPort`, `dmrDataUdpCompress`, `dmrDataCompressUDPHeader`, `addressIds`, `encodeUDP`, `dmrDataEncodeIP` | 10 | 361-3 5.6, 7.1-7.2 | Partial, 3 covered: `dmrDataCompressUDPHeader`, `encodeUDP`, `dmrDataEncodeIP` by `UDP-IP` |
 | `core/dmr/dmrData.c` | `dmrDataNextIpId`, `dmrDataBuildIP`, `dmrDataBuildUDP` | 3 | 361-3 5.3-5.6 | No |
 | `core/dmr/dmrData.c` | `dmrDataBuildEtsiText` | 1 | 361-1 9.2.12; 361-3 6 | Yes: `run_fec.sh` kind `crc32_text` |
 | `core/dmr/dmrData.c` | `crcCCITT`, `tmsText`, `tmsUdp`, `dmrDataBuildTMS`, `dmrDataTMSUDP`, `tmsAck`, `dmrDataBuildTMSAck`, `dmrDataTMSAckUDP`, `dmrDataLatin1ToUtf16BE`, `dmrDataIPTextUDP`, `dmrDataBuildIPText`, `decodeUTF16`, `decodeUTF8`, `decode7bit`, `dmrDataDecodeEtsiText`, `dmrDataDecodeUdtText`, `dmrDataDecodeIPText` | 17 | 361-1 9.2.12-9.2.14; 361-3 5.7, 6; TMS is Product | No: `TEXT` models transactions, not these functions by name |
 | `core/dmr/dmrData.c` | `confirmedHeader`, `confirmedFinish`, `confirmedBlock`, `dmrDataRxRetryFlags`, `dmrDataRxConfirmedEnd`, `dmrDataRxBurst` | 6 | 361-1 8.2.2.2, 9.2; 361-3 5.4 | Yes: `CNF-RX` |
-| `core/dmr/dmrData.c` | `dmrDataRxReset`, `cnfAll`, `dmrDataRxConfirmedActive`, `parseHeader`, `compressedPort`, `isWellKnownPort`, `dmrDataGetIP`, `dmrDataGetUDP`, `dmrDataDecodeTMS` | 9 | 361-1 8.2, 9.2; 361-3 5.3-5.7 | No |
+| `core/dmr/dmrData.c` | `dmrDataRxReset`, `cnfAll`, `dmrDataRxConfirmedActive`, `parseHeader`, `compressedPort`, `isWellKnownPort`, `dmrDataGetIP`, `dmrDataGetUDP`, `dmrDataDecodeTMS` | 9 | 361-1 8.2, 9.2; 361-3 5.3-5.7 | Partial, 1 covered: `dmrDataGetUDP` by `UDP-IP` |
 | `core/dmr/dmrData.c` | `latin1`, `textPut` | 2 | 361-1 9.2.12-9.2.14; 361-3 6 text conversion and bounded output | No |
 | `core/dmr/dmrData.c` | `dmrDataBuildARSRegistration`, `dmrDataBuildARSDeregistration`, `dmrDataDecodeARS`, `dmrDataDecodeARSResponse` | 4 | Product ARS over DMR packet data | No |
 | `core/dmr/dmrDataService.c` | `canTransmit`, `dmrDataServiceIsBusy`, `queueTx`, `peerFind`, `nsSet`, `rxDuplicate`, `ipFinish`, `ipTick`, `ipResponse`, `signalTransmit`, `signalFinish`, `signalStart`, `signalTick`, `signalTxDone`, `dmrDataBuildEmergencyAlarm`, `emergencyFinish`, `dmrDataServiceEmergencyAlarmCancel`, `emergencyTick`, `emergencyTxDone`, `dmrDataServiceTick`, `rxResult`, `inboxStore`, `handlePacket`, `signalRunning`, `handleRadioCheck`, `handleCSBK`, `dmrDataServiceRxBurst` | 27 | 361-3 5.3-5.4, 6; 361-1 7.2/9.2; remaining service policy is Product | Yes: `ACCESS`, `CNF-RX`, `CNF-TX`, `SUPP`; `inboxStore` also `TEXT` |
@@ -156,7 +197,7 @@ of scope.
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
 | `core/dmr/bsOutbound.c` | `bsOutboundPush`, `bsOutboundNext`, `bsOutboundRawSlot` | 3 | 361-1 4.5, 5.1.1-5.1.2, 7.1.3, 7.3, 9.1 | Yes: `HOT-NET` |
-| `core/dmr/bsOutbound.c` | `bsOutboundInit`, `bsOutboundReset`, `bsOutboundDrop`, `bsOutboundSetAt`, `bsOutboundAtMask`, `bsOutboundSetShortLc`, `slc_row`, `make_idle`, `raw_voice`, `raw_data` | 10 | 361-1 4.5, 7.1.3-7.1.4, 7.3/D.2, 9.1 | No: the model abstracts these fields |
+| `core/dmr/bsOutbound.c` | `bsOutboundInit`, `bsOutboundReset`, `bsOutboundDrop`, `bsOutboundSetAt`, `bsOutboundAtMask`, `bsOutboundSetShortLc`, `slc_row`, `make_idle`, `raw_voice`, `raw_data` | 10 | 361-1 4.5, 7.1.3-7.1.4, 7.3/D.2, 9.1 | Partial, 3 covered: `bsOutboundSetAt`, `bsOutboundSetShortLc`, `slc_row` by `BS-OUT`; bit-exact Idle/CACH vectors do not cover the other functions by name |
 | `core/dmr/bsOutbound.c` | `slot_clear`, `next_s`, `put_sync` | 3 | 361-1 5.1.1, 7.1.3, 7.3/D.2 slot state and synchronization-bit placement | No |
 | `core/dmr/sfr.c` | `sfrEngineRfBurst`, `sfrEngineNetBurst`, `sfrEngineOutboundSlot`, `sfrUplinkBurst` | 4 | 361-1 5.1.2, 7.1.3, 7.3; 361-2 5.2 | Yes: `HOT-NET`, `HOT-UP` |
 | `core/dmr/sfr.c` | `sfrChannelDecode`, `sfrChannelEncode`, `sfrResolveFraming`, `sfrConfigBuild`, `sfrOutboundSync`, `sfrInboundSyncAccepted`, `sfrDedupVoice`, `sfrLateEntryVoice`, `sfrUserRxColorCode`, `sfrEngineInit`, `sfrEngineRfLc`, `sfrEngineNetAbort`, `sfrEngineFlush`, `sfrEngineEndHang`, `sfrEngineSpace`, `sfrUplinkReset`, `sfrUplinkLost`, `sfrDataBurstCrcOk`, `sfrRawClassify`, `sfrRawAmbe`, `sfrLcBurstGuess` | 21 | 361-1 5.1, 7.1, 7.3, 9.1-9.3; SFR policy is Product | No |
@@ -181,14 +222,10 @@ of scope.
 | `core/dmr/trunk/t3_plan.c` | `t3_learn_clear` | 1 | 361-4 Annex C.1.1 learned-channel-plan lifecycle | No |
 | `core/dmr/trunk/t3_sys.c` | `t3_net_bits`, `t3_site_bits`, `t3_syscode_split`, `t3_syscode_join`, `t3_sys_area`, `t3_response_check`, `t3_authorize`, `t3_mask_match`, `t3_nwait_frames`, `t3_backoff_frames`, `t3_auth_response` | 11 | 361-4 6.2-6.4, tables 6.2-6.5, 6.17 | No |
 | `core/dmr/trunk/t3_ms.c` | `set_reg`, `start_access`, `permitted`, `build_rand`, `ra_window`, `ra_slot`, `registered`, `on_ack`, `on_ahoy`, `confirm`, `on_move`, `on_tscc`, `t3_ms_slot`, `t3_ms_sent`, `t3_ms_poll`, `t3_ms_deregister` | 16 | 361-4 6.2.1, 6.3.3, 6.4.4, 6.4.6 | Yes: `T3-ACCESS` |
-| `core/dmr/trunk/t3_ms.c` | `wants_grant`, `follow`, `on_grant`, `ps_wake`, `ps_frame`, `ps_may_sleep`, `t3_ms_asleep`, `return_to_tscc`, `on_payload`, `deliver`, `t3_ms_activity`, `t3_ms_call_burst`, `t3_ms_request`, `t3_ms_end_call`, `t3_ms_can_talk` | 15 | 361-4 6.4.7, 6.6.2-6.6.3 | **In progress**: Tier III grant/follow/return/power-save TLA+ lane |
-| `core/dmr/trunk/t3_ms.c` | `row_lookup`, `chan_lookup`, `hunt_candidate`, `hunt_next`, `on_mass_reg`, `enter_hunt`, `t3_ms_start`, `t3_ms_stop`, `t3_ms_wants_group`, `t3_ms_is_dgna`, `just_left`, `same_call`, `supl_sender`, `reg_area`, `area_denied`, `reg_list`, `resume_call`, `finish`, `answer`, `on_status`, `on_dial_ask`, `cli_heard`, `on_upload`, `on_supl_ask`, `on_poll`, `on_divert_ask`, `on_ip_ask`, `on_reg_list`, `challenge_tscc`, `on_tscc_auth`, `authorized`, `heard_other`, `heard_fid`, `adj_note`, `vote_better`, `vote_end`, `maybe_vote`, `on_vote`, `t3_ms_level`, `for_call`, `cc_ok`, `dgna_done`, `diverted`, `supl_heard`, `udt_done`, `udt_rx`, `t3_ms_rx`, `t3_ms_slc`, `t3_ms_set_stunned`, `t3_ms_set_killed`, `t3_ms_status`, `t3_ms_sdata`, `t3_ms_pdata`, `t3_ms_pdata_ip`, `t3_ms_sdata_poll`, `t3_ms_request_als`, `t3_ms_als_tx`, `t3_ms_als_over`, `t3_ms_interrupt`, `t3_ms_divert`, `t3_ms_divert_clear`, `t3_ms_data_ready`, `t3_ms_cancel`, `t3_ms_data_done`, `t3_ms_data_heard`, `t3_ms_groups_changed` | 66 | 361-4 6.3-6.6, Annex D | Partial, counted uncovered: `T3-SUPL` covers the named supplementary-service paths, not hunting, voting, gateways or all data lifecycle functions |
-| `core/dmr/trunk/t3_ms.c` | `tune`, `send`, `send_udt`, `hunt_count`, `is_allcall`, `is_broadcast`, `is_voice`, `is_call`, `talk_group`, `reg_list_blocks`, `udt_blocks`, `answer_info`, `queue_udt`, `udt_chars`, `t3_dial_gw`, `t3_bcd_text`, `dial_bad`, `t3_dial_pack`, `weak`, `addr24`, `t3_ms_at_tc`, `may_ask`, `respond_call`, `t3_ms_answer_call`, `t3_ms_reject_call`, `t3_ms_other_fid`, `t3_ms_other`, `t3_ms_reg_refused` | 28 | 361-4 6.3-6.6, Annex D; message construction, classification, and service response | No |
+| `core/dmr/trunk/t3_ms.c` | `wants_grant`, `follow`, `on_grant`, `ps_wake`, `ps_frame`, `ps_may_sleep`, `t3_ms_asleep`, `return_to_tscc`, `on_payload`, `deliver`, `t3_ms_activity`, `t3_ms_call_burst`, `t3_ms_request`, `t3_ms_end_call`, `t3_ms_can_talk` | 15 | 361-4 6.4.7, 6.6.2-6.6.3 | Partial, 8 covered: `wants_grant`, `follow`, `on_grant`, `ps_wake`, `ps_frame`, `ps_may_sleep`, `return_to_tscc`, `t3_ms_end_call` by `T3-CALLS` |
+| `core/dmr/trunk/t3_ms.c` | `row_lookup`, `chan_lookup`, `hunt_candidate`, `hunt_next`, `on_mass_reg`, `enter_hunt`, `t3_ms_start`, `t3_ms_stop`, `t3_ms_wants_group`, `t3_ms_is_dgna`, `just_left`, `same_call`, `supl_sender`, `reg_area`, `area_denied`, `reg_list`, `resume_call`, `finish`, `answer`, `on_status`, `on_dial_ask`, `cli_heard`, `on_upload`, `on_supl_ask`, `on_poll`, `on_divert_ask`, `on_ip_ask`, `on_reg_list`, `challenge_tscc`, `on_tscc_auth`, `authorized`, `heard_other`, `heard_fid`, `adj_note`, `vote_better`, `vote_end`, `maybe_vote`, `on_vote`, `t3_ms_level`, `for_call`, `cc_ok`, `dgna_done`, `diverted`, `supl_heard`, `udt_done`, `udt_rx`, `t3_ms_rx`, `t3_ms_slc`, `t3_ms_set_stunned`, `t3_ms_set_killed`, `t3_ms_status`, `t3_ms_sdata`, `t3_ms_pdata`, `t3_ms_pdata_ip`, `t3_ms_sdata_poll`, `t3_ms_request_als`, `t3_ms_als_tx`, `t3_ms_als_over`, `t3_ms_interrupt`, `t3_ms_divert`, `t3_ms_divert_clear`, `t3_ms_data_ready`, `t3_ms_cancel`, `t3_ms_data_done`, `t3_ms_data_heard`, `t3_ms_groups_changed` | 66 | 361-4 6.3-6.6, Annex D | Partial, 9 covered by `T3-CALLS`/`T3-SUPL`: `t3_ms_wants_group`, `just_left`, `same_call`, `on_status`, `on_tscc_auth`, `vote_end`, `dgna_done`, `diverted`, `t3_ms_als_tx` |
+| `core/dmr/trunk/t3_ms.c` | `tune`, `send`, `send_udt`, `hunt_count`, `is_allcall`, `is_broadcast`, `is_voice`, `is_call`, `talk_group`, `reg_list_blocks`, `udt_blocks`, `answer_info`, `queue_udt`, `udt_chars`, `t3_dial_gw`, `t3_bcd_text`, `dial_bad`, `t3_dial_pack`, `weak`, `addr24`, `t3_ms_at_tc`, `may_ask`, `respond_call`, `t3_ms_answer_call`, `t3_ms_reject_call`, `t3_ms_other_fid`, `t3_ms_other`, `t3_ms_reg_refused` | 28 | 361-4 6.3-6.6, Annex D; message construction, classification, and service response | Partial, 2 covered: `is_allcall`, `is_broadcast` by `T3-CALLS` |
 | `core/dmr/trunk/t3_ms.c` | `since`, `before`, `or_default`, `may_send`, `my_id`, `is_me`, `rnd` | 7 | 361-4 6.2-6.6 protocol timers, identity matching, and random-access choice | No |
-
-Tier III totals above are 170 functions rather than 164 if trivial bit readers are counted. The summary excludes the
-six local bit/flag helpers (`put`, `get`, `flag`, `is_grant`, `is_ack`, `cdef_parse`) because their outputs are wholly
-represented by their public functions. They remain listed to make the implementation-to-proof path explicit.
 
 ### Hotspot and MMDVM
 
@@ -207,7 +244,7 @@ represented by their public functions. They remain listed to make the implementa
 | `core/hotspot/hotspot.c` | `send_frame_cmd`, `send_frame`, `send_lost`, `send_lc_frame_cmd`, `send_lc_frame`, `send_voice_cmd`, `send_voice`, `hotspot_up_voice`, `hotspot_up_lc`, `hotspot_up_data`, `hotspot_up_lost`, `ring_push`, `ring_pop`, `ring_has_terminator`, `queue_item`, `is_data_with_crc` | 16 | 361-1 5.1/7.1/9.1; framing, uplink, and queue state | No |
 | `core/hotspot/hotspot.c` | `hotspot_alt_net_frame`, `reset_all`, `hotspot_alt_takeover`, `hotspot_start`, `hotspot_stop`, `hotspot_cwid` | 6 | Product alternate-modem ownership and hotspot lifecycle | No |
 | `core/hotspot/hotspotSplit.c` | `sched_commit`, `net_burst`, `tx_net_frame`, `tx_sched`, `ext_frame`, `alt_net_frame` | 6 | 361-1 5.1.1-5.1.2, 7.1.3, 9.1 | Yes: `HOT-NET` |
-| `core/hotspot/hotspotSplit.c` | `slot_clock`, `grid_phase`, `ts_of_counter`, `phase_now`, `snap_start`, `snap_check`, `align_lost`, `slew_poll`, `slew_start`, `tx_unkey`, `tx_stop_clock`, `tx_start_clock`, `tx_feed`, `sched_expire`, `sched_first_us`, `sched_clear`, `frame_emb`, `tx_short_lc`, `rx_lost`, `rx_voice`, `rx_meta`, `rx_burst`, `rx_poll`, `role_end`, `role_begin` | 25 | 361-1 5.1.1 timing, 7.1.3-7.1.4; split scheduler/control protocol is Product | No |
+| `core/hotspot/hotspotSplit.c` | `slot_clock`, `grid_phase`, `ts_of_counter`, `phase_now`, `snap_start`, `snap_check`, `align_lost`, `slew_poll`, `slew_start`, `tx_unkey`, `tx_stop_clock`, `tx_start_clock`, `tx_feed`, `sched_expire`, `sched_first_us`, `sched_clear`, `frame_emb`, `tx_short_lc`, `rx_lost`, `rx_voice`, `rx_meta`, `rx_burst`, `rx_poll`, `role_end`, `role_begin` | 25 | 361-1 5.1.1 timing, 7.1.3-7.1.4; split scheduler/control protocol is Product | Partial, 1 covered: `tx_feed` by `BS-OUT` |
 | `core/hotspot/hotspotSplit.c` | `ack`, `nak`, `reply`, `roles_offered`, `caps`, `align_flags_now`, `flags_now`, `inbound_busy`, `sched_find`, `until_boundary`, `up_cmd`, `rx_reset`, `data_with_crc`, `info_block`, `status_block`, `set_role`, `align`, `split_command`, `ext_owns`, `ext_end`, `ext_version_suffix`, `ext_status_flags`, `ext_space`, `alt_active`, `alt_event_arg`, `alt_transmitting`, `alt_stopped` | 27 | 361-1 5.1.1/9.1; split control protocol and scheduler state | No |
 | `core/hotspot/hotspotSfr.c` | `up_burst`, `alt_net_frame` | 2 | 361-1 5.1.2/7.1.3; 361-2 5.2 | Yes: `HOT-UP`, `HOT-NET` |
 | `core/hotspot/hotspotSfr.c` | `build_config`, `up_command`, `up_lost`, `start_runner`, `turn_on`, `turn_off`, `alt_poll`, `alt_event`, `alt_net_abort`, `ext_config_changed` | 10 | SFR/MMDVM lifecycle is Product | No |
@@ -217,9 +254,9 @@ represented by their public functions. They remain listed to make the implementa
 
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
-| `core/radio/radio_sfr.c` | `radio_sfr_start`, `radio_sfr_channel`, `radio_sfr_user`, `on_event`, `radio_sfr_stop`, `radio_sfr_poll` | 6 | SFR role/configuration is Product; carried bursts use 361-1 5.1 | No |
+| `core/radio/radio_sfr.c` | `radio_sfr_start`, `radio_sfr_channel`, `radio_sfr_user`, `on_event`, `radio_sfr_stop`, `radio_sfr_poll` | 6 | SFR role/configuration is Product; carried bursts use 361-1 5.1 | Partial, 1 covered: `radio_sfr_user` by `SFR-ROLE` |
 | `core/radio/radio_sm.c` | `load_channel`, `enter_vfo`, `leave_vfo`, `dmr_load_channel`, `dmr_configure`, `dmr_set_manual`, `dmr_set_timeslot`, `dmr_cc_request`, `mode_request`, `monitor_request` | 10 | 361-1 5.1.4/7.1.1/9.3.1; 361-2 5.2.1.1/7.1.1; UI lifetime is Product | Yes: `CHANNEL` |
-| `core/radio/radio_sm.c` | `t3_rx_sleep`, `t3_retune`, `t3_tune`, `t3_send`, `t3_tap`, `t3_monitor`, `t3_begin`, `t3_start`, `t3_leave`, `t3_off`, `t3_channel`, `t3_to_fallback`, `t3_fallback_tick`, `t3_request`, `t3_ptt_down`, `t3_ptt_up`, `t3_als_tick`, `t3_tick` | 18 | 361-4 6.3, 6.4.7, 6.6.2-6.6.3 | **In progress** with the Tier III grant/follow/return/power-save lane |
+| `core/radio/radio_sm.c` | `t3_rx_sleep`, `t3_retune`, `t3_tune`, `t3_send`, `t3_tap`, `t3_monitor`, `t3_begin`, `t3_start`, `t3_leave`, `t3_off`, `t3_channel`, `t3_to_fallback`, `t3_fallback_tick`, `t3_request`, `t3_ptt_down`, `t3_ptt_up`, `t3_als_tick`, `t3_tick` | 18 | 361-4 6.3, 6.4.7, 6.6.2-6.6.3 | No: `T3-CALLS` stops at the `t3_ms` boundary and does not cover this radio glue by name |
 | `core/radio/radio_sm.c` | `dmr_reconfigure`, `dmr_begin`, `dmr_end` | 3 | 361-1 5.1.4 logical-channel selection; call-engine lifecycle is Product | Yes: `CHANNEL` |
 | `core/radio/radio_sm.c` | `split_dmr`, `dmr_tx_phase`, `sfr_repeats_now`, `sfr_rpt_begin`, `sfr_rpt_end`, `sfr_rpt_wait`, `dmr_reconfigure_sfr`, `dmr_gps_tx`, `dmr_publish`, `dmr_follow`, `one_shot_start`, `one_shot_end`, `one_shot_follow`, `sig_air_dmr`, `dmr_ptt_down`, `data_next`, `data_done`, `data_rx`, `data_deny`, `data_can_send`, `data_send`, `data_t3_start`, `data_t3_fail`, `data_t3_sms`, `data_t3_tick`, `data_tx_start`, `data_channel_clear`, `data_position`, `data_in_rx_group`, `data_init`, `data_tick`, `emergency_init`, `emergency_tick`, `t3_send_next`, `t3_send_done`, `t3_publish`, `t3_poll`, `t3_sd_inbox`, `t3_keep_stun`, `t3_keep_kill`, `t3_emergency_tick`, `dmr_privacy_request` | 42 | 361-1 5.1/8.2/9.2; 361-2 5.2/5.4/7.2; 361-3 5-6; 361-4 6.4-6.6; remaining policy is Product | No |
 | `core/radio/radio_sm.c` | `dmr_deny_reason`, `own_position`, `copy_call`, `same_dmr_target`, `data_kv_load`, `data_save_settings`, `data_own_position`, `t3_count8`, `t3_chan_cc`, `t3_send_refused`, `t3_base_talk_id`, `t3_talk_id`, `t3_stun_word`, `t3_dial`, `t3_poll_tick`, `t3_stop`, `t3_deny`, `t3_why_now`, `sfr_rpt_tick`, `t3_kv_retry` | 20 | 361-1 5.1/8.2; 361-3 5-6; 361-4 6.3-6.6; DMR/Tier III identity, timer, persistence, and denial policy | No |
@@ -240,6 +277,23 @@ represented by their public functions. They remain listed to make the implementa
 | `drivers/modem/hrc6000/sfr_glue/hrcSfr.c` | `setMcuCrc`, `rfSwitch`, `ambeHash`, `hrcSfrSendRejected` | 4 | 361-1 5.1/9.1; SFR framing, RF switching, and rejection state | No |
 | `drivers/modem/hrc6000/sfr_glue/hrcSfr.c` | `slotCtl`, `ccWrite` | 2 | 361-1 4.5/5.1 slot and color-code modem control | No |
 | `drivers/modem/hrc7000/hrc7000_cach.c` | `hrc7000_dmr_short_lc` | 1 | 361-1 4.5, 7.1.4, B.2.3 | No |
+
+## Findings
+
+The test locations are from each finding's red test commit, so they remain stable even when later changes move the
+current file. “No test” is deliberate only for the two owner decisions.
+
+| Finding | Clause or governing rule | Counterexample artifact | Failing host test | Fix branch and commits |
+|---|---|---|---|---|
+| Tier III grant match | 361-4 6.6.1.5.1, 6.6.2.2.x | [`T3CallsControl.cfg`](tla/T3CallsControl.cfg) | `tests/host/t3AccessTest.c:779` at `fc7c8dfc4`; 1 failure in 8,690 checks | `fix/dmr-t3-grant-match`: test `fc7c8dfc4`, fix `2a165b617` |
+| Tier III stun blocks pending user TX | 361-4 6.4.9.0 | [`T3CallsSuplControl.cfg`](tla/T3CallsSuplControl.cfg), [`t3_stun_pending_access.c`](probes/t3_stun_pending_access.c) | `tests/host/t3AccessTest.c:1325,1327` at `a898300ea` | `fix/dmr-t3-grant-match`: test `a898300ea`, fix `aa4a10ba8` |
+| SFR embedded LC owner | 361-1 7.1.3.0; 361-2 5.1.1.2 | [`StandaloneSfrCollision.cfg`](tla/StandaloneSfrCollision.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | `tests/host/sfrTest.c:264` at `063882e2a` (`testEngineEmbeddedOwner`) | `fix/dmr-sfr-hang-and-owner`: test `063882e2a`, fix `f05834e84` |
+| SFR hang uses Idle instead of Terminator-with-LC | 361-2 5.1.1.3; 361-1 G.2.2 | [`StandaloneSfrHang.cfg`](tla/StandaloneSfrHang.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | No test; documented deliberate deviation in [`docs/spec/sfr.md`](../docs/spec/sfr.md) | Owner decision; no fix branch or commit |
+| Data response at Rate 3/4 accepted | 361-1 8.2.2.3, 9.2.5 | [`response_rate34.c`](probes/response_rate34.c), `DATA-PDU` bad-response vector | `tests/host/dmrDataTest.c:560` at `b5ca0a68f` | `fix/dmr-response-rate`: test `b5ca0a68f`, fix `8b8aacfba` |
+| Split-duplex graceful stop drops modem-queued tail | 361-1 4.5, 5.1.2.3; 361-2 5.1.1.2, 5.2.1.1 | [`BsOutboundControl.cfg`](tla/BsOutboundControl.cfg) | `tests/host/splitDuplexTest.c:893-894` at `f6a562634` | `fix/dmr-split-graceful-stop`: test `f6a562634`, fix `98a08f849`; conflicts with open PR #1553 in `splitDuplexTest.c` |
+| Receive-tap hash collision drops a new RC | 361-1 5.1.5.1, 6.4.2 | [`ModemContract.cfg`](tla/ModemContract.cfg), [`modem_rc_tap_collision.c`](probes/modem_rc_tap_collision.c) | `tests/host/hrc7000DmrTest.c:1512` at `a910862b3`; `tests/host/hrc6000DmrTest.c:759` at `c000f06bf` | `fix/dmr-rc-tap-identity`: tests `a910862b3`, `c000f06bf`; fixes `d7d859569`, `7f2f781d1` |
+| RC cease on one embedded copy | 361-1 Annex C.2 reverse-channel rules | [`RcCeaseControl.cfg`](tla/RcCeaseControl.cfg) | `tests/host/dmrCallTest.c:670` in open PR #1559 | Open PR #1559: test `0cf25c86a`, fix `5745af1c5` |
+| Clear Talker Alias/GPS on privacy channels | RadioFoundry privacy policy, not ETSI | [`PrivacyControl.cfg`](tla/PrivacyControl.cfg) | No test; owner decision | Owner decision; no fix branch or commit |
 
 ## Audit corrections to `PLAN.md`
 
@@ -278,19 +332,3 @@ These are implementation gaps already demonstrated by the existing formal work, 
 8. Tier III random access lacks required inhibited backoff, can cut short the last answer window, retains registration
    area after deregistration, can remain camped after unanswered registration, and can credit the wrong response
    (`T3Access*` failing configs; 361-4 6.2.1.1.6-7, 6.3.3.1, 6.4.6).
-## Ranked proof gaps
-
-Value ranks traffic and user impact first, then bug likelihood, divided by expected proof effort. Parser and state
-machine boundaries that consume air or host input come first.
-
-| Rank | Gap and functions | Property to check | Clause | Tool | Requirement class |
-|---:|---|---|---|---|---|
-| 1 | HRC6000/HRC7000 receive engines: `*_decode`, `rx_report`/`rx_burst`, LC freshness, slot/CC tracking, RC reports | Every accepted event is derived from one coherent slot/burst; stale LC, wrong-slot CACH, resync, or malformed reports cannot be promoted to a call/data event | 361-1 4.5, 5.1, 6.4, 9.1-9.3 | TLA+ state model plus C trace harness; Lean+C vectors for report decoding | **REQUIRED** for implemented receive behavior |
-| 2 | Packet-data air parser: `parseHeader`, `dmrDataRxBurst`, `dmrDataGetIP`, `dmrDataGetUDP`, `dmrDataDecode*` | Malformed lengths, block counts, pad, SAP/DPF, compressed addresses/ports, and CRC failures are rejected without cross-packet state or out-of-bounds reads | 361-1 8.2/9.2; 361-3 5.3-5.7 | Lean wire model + C vectors; TLA+ only for cross-burst state | **REQUIRED** for implemented data formats |
-| 3 | PI/privacy sequencing: `rx_pi_header`, `tx_pi_header`, `crypt_advance`, `dmrAes*`, packet privacy headers | PI fields round-trip; MI/superframe position advances exactly once; late entry, loss, rekey, and missing keys never decrypt with the wrong position or expose clear payload | 361-1 7.1.2, 9.2; 361-2 7.2.1 | Lean+C vectors for PI fields; TLA+ for loss/rekey sequence | **REQUIRED** transport behavior for implemented privacy; cipher transforms are implemented code |
-| 4 | Tier III call grant/follow/return/power save | A grant is followed only when addressed/eligible, the mapped channel and slot remain bound to that call, inactivity returns to TSCC, and sleep never misses required control frames | 361-4 6.4.7, 6.6.2-6.6.3 | TLA+ | **In progress; REQUIRED** for implemented Tier III calls |
-| 5 | Compressed UDP/IPv4 header | Compress/decompress round trip at every address/port selector boundary; checksum, IDs, and length are preserved; malformed headers are rejected | 361-3 5.6, 7.1-7.2 | Lean+C vectors | **In progress; REQUIRED** for implemented compression |
-| 6 | SFR and split scheduler state: `sfrEngine*`, `sfrRunner*`, `slotEpoch*`, split align/slew/schedule paths | No call crosses ownership, slot, LC, or terminator boundaries under loss/duplicate/handoff; clock correction is bounded and never schedules a burst on the wrong slot | 361-1 5.1.1-5.1.2, 7.1.3, 9.1; Product scheduler rules | Extend `HotspotNet.tla`; arithmetic assertions/C vectors for epoch math | **REQUIRED** air framing; scheduler policy is implemented code |
-| 7 | AMBE air FEC decoder and voice queue | Encode/decode round trip; C0 detects four errors and corrects up to three; C1 correction and interleave positions match the implemented format; loss/concealment preserves 20 ms/60 ms order without replay across calls | 361-1 6.1 defines only socket/order | Lean+C exhaustive vectors; TLA+ for queue/call boundaries | Implemented code, not an ETSI AMBE requirement |
-| 8 | Tier III services beyond random access: ALS, stun/revive/kill, DGNA, UDT, diversion, status/poll/data | Only authenticated/eligible commands change durable state; every accepted request gets the right response; ALS keys/dekeys only inside its granted lifetime; UDT assembly cannot mix senders/services | 361-4 6.4.9-6.4.10, 6.5, 6.6.2.6, 6.6.6, 6.6.8 | `T3Calls` supplementary configs, `T3AccessUdt*`, `T3-PDU`; pending access after stun has a C probe | **DONE**: one C-confirmed stun finding |
-| 9 | Product application parsers and queueing: LRRP, ARS, zone share, IP gateway, `dmrAirQueue` | Untrusted input is length-safe and canonical; fragment/retry ownership cannot mix senders; expiry/cancel produces one result; an air packet cannot escape its configured destination or privacy rule | Product protocols carried over 361-3 packet data | Lean+C parser vectors/fuzz corpus; TLA+ for ownership/expiry | Implemented code; only the DMR bearer behavior is spec-required |
