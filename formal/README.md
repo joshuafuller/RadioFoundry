@@ -138,6 +138,40 @@ cc -std=c11 -O2 -Icore -Ihal -Iinclude -I. -o build/formal/fec_decoders formal/h
   core/dmr/fec/dmrFec.c core/dmr/fec/dmrCach.c core/dmr/call/dmr_lc.c && build/formal/fec_decoders
 ```
 
+## Soft decoding and remaining LC/FEC helpers
+
+The remaining Annex B entry points use the same Lean matrices, CRCs and field layouts as the encoders above.
+`Embedded.lean` adds the CACH inverse, Short-LC packing and Hash ID. `Fields.lean` adds the A-F LCSS selector and
+privacy field. `Rc.lean` composes the complete outbound RC field. The native-decided properties now include the
+CACH interleave inverse on every TACT value and representative payload boundaries, the A-F LCSS sequence and the
+BPTC component-code distance product 9.
+
+`run_fec.sh` compares 5,270 new C rows: clean and corrupted reserved-bit BPTC decodes, EMB and slot type decodes,
+every TACT word through one error, CACH deinterleave, valid and wrong-CRC Short LC, Hash ID, privacy fields, complete
+RC fields and the LCSS selector. The complete lane agrees on 146,316 vectors.
+
+`harness/soft_decoders.c` uses seed `0x36119696` and reports counts so a changed random stream is visible:
+
+```
+soft-bptc seed=36119696 clean=500/500 hard-correctable=2000/2000 invalid-refused=500/500 random-accepted=2000/4000
+soft-comb seed=36119696 no-worse=1000/1000 crc-gated=1/1
+soft-decoders: checks=9003 failures=0
+```
+
+Thus an error-free soft BPTC input equals `dmrFecBptcDecodeR`; every sampled pattern the hard decoder corrects has
+the same output; and `dmrSoftBptcDecode` with the CRC callback never reports a payload whose CRC fails. Combining two
+copies with independently sampled hard-correctable errors never makes the caller's correct payload worse.
+
+Contract note, not a finding: `dmrSoftCombTake` checks the BPTC codeword and score, not the decoded control PDU's
+CRC, so its output is unverified. Staging and combining run only after the chip reports a failed CRC. Callers must
+keep that verdict false, and a downstream receiver may use the combined payload only if its applicable CRC passes.
+The harness checks that gate with a BPTC-valid CSBK carrying a wrong CRC. TS 102 361-1 B.1.1 defines the BPTC code,
+B.3.8 defines the CRC, and B.3.12 requires the receive mask before the CRC check; ETSI does not specify soft
+combining.
+
+`formal/mutate.sh formal/mutants/soft.tsv` kills all 15 mutants: soft interleave/sign/acceptance, combiner distance and
+score, TACT, Short-LC CRC/hash, BPTC/EMB/slot decoders, privacy and RC fields, and LCSS selection.
+
 ## Embedded LC reassembly (`tla/EmbRx.tla`)
 
 The burst layout comes from the spec. Bursts B-E carry the four fragments, with LCSS first, continuation,

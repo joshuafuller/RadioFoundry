@@ -39,4 +39,7 @@ theorem sync_voice_data_complement :
     (List.range 4).all (fun i => dibitComplement ((syncPatterns.getD (2 * i) ("", 0)).2) ==
       (syncPatterns.getD (2 * i + 1) ("", 0)).2) = true := by native_decide
 
+theorem bptc_component_distance_product :
+    hamming1511.minWeight * hamming1309.minWeight = 9 := by native_decide
+
 end DmrFec

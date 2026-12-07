@@ -20,6 +20,7 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 | `FEC-FIELDS` | `run_fec.sh` kinds `cs5`, `emblc`, `shortlc`, `cachil`, `bptc`, `emb`, `slottype`, `dtype`, and `lcss`; decoder contracts use the minimum-distance theorems above in `harness/fec_decoders.c` |
 | `FEC-CRC` | `lean/DmrFec/Crc.lean`: `message_crc_octet_order`, `crc9_codeword_divisible`; `run_fec.sh` kinds `crc8slc`, `crcccitt`, `crc32*`, `crc9*`, and `rc_info*` |
 | `FEC-RC` | `lean/DmrFec/Rc.lean`: `rc_bptc_distance`, `rc_roundtrip`, `rc_three_error_correction`; `run_fec.sh` kinds `rc_bptc_enc`, `rc_bptc_dec` |
+| `FEC-SOFT` | `lean/DmrFec/Embedded.lean`, `Fields.lean`, `Props.lean`; `run_fec.sh` decoder/field vectors and fixed-seed `harness/soft_decoders.c`; 15 mutants in `mutants/soft.tsv` |
 | `TRELLIS` | `lean/DmrFec/Trellis.lean`: `trellis_split_join`, `trellis_fsm`, `trellis_constellation_bijection`, `trellis_single_dibit_collision`, `trellis_collision_detectable`; `run_fec.sh` kinds `trellis34_*` |
 | `LC` | `lean/DmrFec/Lc.lean` executable examples; `run_fec.sh` kinds `lc_pack`, `lc_unpack`, `ta_encode`, `ta_push`, `gps_encode`, `gps_decode` |
 | `CSBK` | `lean/DmrFec/Csbk.lean`: `common_roundtrip`, `radio_check_roundtrip`, `addressed_roundtrip`, `emergency_roundtrip`, `aloha_roundtrip`, `ahoy_roundtrip`, `ack_roundtrip`, `cdef_roundtrip`, `field_range`; `run_fec.sh` kinds `csbk_*` |
@@ -47,7 +48,7 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 | Area | Functions | Covered | Uncovered |
 |---|---:|---:|---:|
 | AMBE air FEC and voice queues | 37 | 0 | 37 |
-| Link control, FEC, and soft decoding | 102 | 75 | 27 |
+| Link control, FEC, and soft decoding | 102 | 102 | 0 |
 | Conventional call, privacy, and emergency | 152 | 49 | 103 |
 | Packet data and application protocols | 280 | 50 | 230 |
 | BS outbound, SFR, and slot epoch | 89 | 8 | 81 |
@@ -55,7 +56,7 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 | Hotspot and MMDVM | 166 | 16 | 150 |
 | Radio DMR glue | 99 | 13 | 86 |
 | Modem DMR engines | 236 | 3 | 233 |
-| **Total** | **1,325** | **244** | **1,081** |
+| **Total** | **1,325** | **271** | **1,054** |
 
 ## Function map
 
@@ -76,23 +77,23 @@ Within each row, every name is read as `file:function`. The count is the number 
 | `core/dmr/call/dmr_lc.c` | `dmr_lc_pack`, `dmr_lc_unpack` | 2 | 361-1 7.1, 9.3.10; 361-2 7.1/7.2 | Yes: `LC` |
 | `core/dmr/call/dmr_lc.c` | `gf_mul`, `gf_pow`, `gf_inv`, `dmr_rs129_parity`, `dmr_lc_encode_full`, `dmr_lc_decode_full`, `dmr_crc_ccitt`, `dmr_crc16_append`, `dmr_csbk_bs_activation` | 9 | 361-1 B.3.6-B.3.8, B.3.12; 361-1 G.2 / 361-2 5.1.1 | Yes: `FEC-GEN`, `FEC-CRC`, `CSBK` |
 | `core/dmr/call/dmr_lc.c` | `matrix_to_air`, `dmr_emb_lc_checksum`, `row_data_bits`, `dmr_emb_lc_encode_bits`, `dmr_emb_lc_encode`, `dmr_emb_lc_decode_bits`, `dmr_emb_rx_reset`, `dmr_emb_rx_push` | 8 | 361-1 B.2.1, B.3.11; reassembly is Product robustness | Yes: `FEC-FIELDS`; `dmr_emb_rx_push` also `EmbRx.cfg`/`EmbRxFixed.cfg` |
-| `core/dmr/call/dmr_lc.c` | `dmr_emb_lcss` | 1 | 361-1 9.3.3, table 9.20 | No: `lcss` vectors cover constants, not this selector |
+| `core/dmr/call/dmr_lc.c` | `dmr_emb_lcss` | 1 | 361-1 9.3.3, table 9.20 | Yes: `FEC-SOFT` kind `lcss_seq` |
 | `core/dmr/call/dmr_lc.c` | `stream_bits`, `ta_char`, `ta_render`, `dmr_ta_push`, `dmr_ta_encode` | 5 | 361-2 5.4.3, 7.1.1.3-7.1.1.5, 7.2.18-7.2.19 | Yes: `LC` |
 | `core/dmr/call/dmr_lc.c` | `gps_to_field`, `gps_from_field`, `dmr_gps_encode`, `dmr_gps_decode`, `dmr_gps_err_code`, `dmr_gps_err_m` | 6 | 361-2 7.1.1.3, 7.2.15-7.2.17 | Yes: `LC` |
 | `core/dmr/fec/dmrCach.c` | `poly_parity`, `dmrCachTactEncode`, `dmrCachInterleave`, `h1712`, `dmrCachHamming1712Encode`, `dmrCachHamming1712Correct`, `crc8_bits`, `dmrShortLcCrc8`, `matrix_to_rows`, `dmrShortLcEncode` | 10 | 361-1 B.2.3, B.3.5, B.3.7, B.4.1 | Yes: `FEC-GEN`, `FEC-FIELDS`, `FEC-CRC` |
-| `core/dmr/fec/dmrCach.c` | `dmrCachTactDecode`, `dmrCachDeinterleave`, `dmrShortLcHash`, `rows_to_matrix`, `dmrShortLcDecode`, `dmrShortLcPack`, `dmrShortLcUnpack` | 7 | 361-1 4.5, 7.1.4, B.2.3, B.4.1 | No |
+| `core/dmr/fec/dmrCach.c` | `dmrCachTactDecode`, `dmrCachDeinterleave`, `dmrShortLcHash`, `rows_to_matrix`, `dmrShortLcDecode`, `dmrShortLcPack`, `dmrShortLcUnpack` | 7 | 361-1 4.5, 7.1.4, B.2.3, B.4.1 | Yes: `FEC-SOFT` kinds `cach_tact_dec`, `cach_deil`, `slc_hash`, `shortlc_dec`, `shortlc_bad` |
 | `core/dmr/fec/dmrFec.c` | `burstBit`, `burstSetBit`, `infoToBurstBit`, `hammingEncode`, `hammingErrorBit`, `hammingCorrect`, `dmrFecHamming15113Encode`, `dmrFecHamming1393Encode`, `dmrFecHamming15113Correct`, `dmrFecHamming1393Correct` | 10 | 361-1 B.1.1, B.3.2-B.3.5 | Yes: `FEC-GEN` and decoder contracts |
 | `core/dmr/fec/dmrFec.c` | `matrixIndex`, `interleave`, `payloadToMatrix`, `getRow`, `putRow`, `getColumn`, `putColumn`, `dmrFecBptcEncode`, `dmrFecBptcEncodeR`, `dmrFecBptcDecodeRows`, `dmrFecBptcDecode` | 11 | 361-1 B.1.1 | Yes: `FEC-FIELDS` and decoder contracts |
-| `core/dmr/fec/dmrFec.c` | `dmrFecBptcDecodeR` | 1 | 361-1 B.1.1 reserved-bit variant | No |
+| `core/dmr/fec/dmrFec.c` | `dmrFecBptcDecodeR` | 1 | 361-1 B.1.1 reserved-bit variant | Yes: `FEC-SOFT` kind `bptc_dec_r` and soft/hard sweeps |
 | `core/dmr/fec/dmrFec.c` | `golay23Parity`, `popcount32`, `dmrFecGolay2087Encode`, `dmrFecGolay2087Decode`, `qr17Parity`, `dmrFecQr1676Encode`, `dmrFecQr1676Decode` | 7 | 361-1 B.3.1, B.3.2 | Yes: `FEC-GEN` |
 | `core/dmr/fec/dmrFec.c` | `dmrFecEmbEncode`, `dmrFecSlotTypeEncode` | 2 | 361-1 9.1.2, 9.1.3 | Yes: `FEC-FIELDS` |
-| `core/dmr/fec/dmrFec.c` | `dmrFecEmbDecode`, `dmrFecSlotTypeDecode` | 2 | 361-1 9.1.2, 9.1.3 | No |
+| `core/dmr/fec/dmrFec.c` | `dmrFecEmbDecode`, `dmrFecSlotTypeDecode` | 2 | 361-1 9.1.2, 9.1.3 | Yes: `FEC-SOFT` kinds `emb_dec`, `slot_dec` |
 | `core/dmr/fec/dmrFec.c` | `rcCrc7`, `dmrFecRcInfo`, `dmrFecRcInfoDecode`, `dmrFecRcEncode`, `dmrFecRcDecode` | 5 | 361-1 6.4, 9.1.5, B.2.2.2, B.3.13 | Yes: `FEC-CRC`, `FEC-RC` |
-| `core/dmr/fec/dmrFec.c` | `dmrFecPrivacyField`, `dmrFecRcField`, `dmrFecRcFromField` | 3 | 361-1 6.4.2, 9.1.2; late-entry privacy field is implemented code | No |
-| `core/dmr/fec/dmrSoftBptc.c` | `log2q`, `siso`, `hard`, `tryHard` | 4 | 361-1 B.1.1 code; soft decision policy is Product | No |
-| `core/dmr/fec/dmrSoftBptc.c` | `dmrSoftBptcDecode` | 1 | 361-1 B.1.1 soft-decision product-code decode | No |
-| `core/dmr/fec/dmrSoftComb.c` | `hardBurst`, `hardDistance`, `score`, `dmrSoftCombInit`, `dmrSoftCombTake`, `dmrSoftHoldSet` | 6 | 361-1 B.1.1/B.2.4 code; combining/hold policy is Product | No |
-| `core/dmr/fec/dmrSoftComb.c` | `dmrSoftCombStage`, `join` | 2 | 361-1 B.1.1/B.2.4 soft-burst combining | No |
+| `core/dmr/fec/dmrFec.c` | `dmrFecPrivacyField`, `dmrFecRcField`, `dmrFecRcFromField` | 3 | 361-1 6.4.2, 9.1.2; late-entry privacy field is implemented code | Yes: `FEC-SOFT` kinds `privacy_field`, `rc_field`, `rc_field_dec` |
+| `core/dmr/fec/dmrSoftBptc.c` | `log2q`, `siso`, `hard`, `tryHard` | 4 | 361-1 B.1.1 code; soft decision policy is Product | Yes: `FEC-SOFT` fixed-seed sweeps |
+| `core/dmr/fec/dmrSoftBptc.c` | `dmrSoftBptcDecode` | 1 | 361-1 B.1.1 soft-decision product-code decode | Yes: `FEC-SOFT` fixed-seed sweeps |
+| `core/dmr/fec/dmrSoftComb.c` | `hardBurst`, `hardDistance`, `score`, `dmrSoftCombInit`, `dmrSoftCombTake`, `dmrSoftHoldSet` | 6 | 361-1 B.1.1/B.2.4 code; combining/hold policy is Product | Yes: `FEC-SOFT`; output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use |
+| `core/dmr/fec/dmrSoftComb.c` | `dmrSoftCombStage`, `join` | 2 | 361-1 B.1.1/B.2.4 soft-burst combining | Yes: `FEC-SOFT` fixed-seed two-copy sweeps |
 
 ### Conventional call, privacy, and emergency
 
@@ -289,8 +290,7 @@ machine boundaries that consume air or host input come first.
 | 3 | PI/privacy sequencing: `rx_pi_header`, `tx_pi_header`, `crypt_advance`, `dmrAes*`, packet privacy headers | PI fields round-trip; MI/superframe position advances exactly once; late entry, loss, rekey, and missing keys never decrypt with the wrong position or expose clear payload | 361-1 7.1.2, 9.2; 361-2 7.2.1 | Lean+C vectors for PI fields; TLA+ for loss/rekey sequence | **REQUIRED** transport behavior for implemented privacy; cipher transforms are implemented code |
 | 4 | Tier III call grant/follow/return/power save | A grant is followed only when addressed/eligible, the mapped channel and slot remain bound to that call, inactivity returns to TSCC, and sleep never misses required control frames | 361-4 6.4.7, 6.6.2-6.6.3 | TLA+ | **In progress; REQUIRED** for implemented Tier III calls |
 | 5 | Compressed UDP/IPv4 header | Compress/decompress round trip at every address/port selector boundary; checksum, IDs, and length are preserved; malformed headers are rejected | 361-3 5.6, 7.1-7.2 | Lean+C vectors | **In progress; REQUIRED** for implemented compression |
-| 6 | CACH/Short-LC and BS idle receive/decode: `dmrCachTactDecode`, `dmrCachDeinterleave`, `dmrShortLcDecode`, BS/SFR idle/CACH generation | All valid fields round-trip; bounded errors are corrected or rejected; the two-slot stream keeps TC/AT/LCSS and four-fragment Short LC coherent; idle payload is exactly D.2 whenever required | 361-1 4.5, 7.1.4, 7.3/D.2, B.2.3, B.4.1 | Lean+C exhaustive vectors; TLA+ for four-CACH assembly/switching | **REQUIRED** for implemented BS/SFR behavior |
-| 7 | SFR and split scheduler state: `sfrEngine*`, `sfrRunner*`, `slotEpoch*`, split align/slew/schedule paths | No call crosses ownership, slot, LC, or terminator boundaries under loss/duplicate/handoff; clock correction is bounded and never schedules a burst on the wrong slot | 361-1 5.1.1-5.1.2, 7.1.3, 9.1; Product scheduler rules | Extend `HotspotNet.tla`; arithmetic assertions/C vectors for epoch math | **REQUIRED** air framing; scheduler policy is implemented code |
-| 8 | AMBE air FEC decoder and voice queue | Encode/decode round trip; C0 detects four errors and corrects up to three; C1 correction and interleave positions match the implemented format; loss/concealment preserves 20 ms/60 ms order without replay across calls | 361-1 6.1 defines only socket/order | Lean+C exhaustive vectors; TLA+ for queue/call boundaries | Implemented code, not an ETSI AMBE requirement |
-| 9 | Tier III services beyond random access: ALS, stun/revive/kill, DGNA, UDT, diversion, status/poll/data | Only authenticated/eligible commands change durable state; every accepted request gets the right response; ALS keys/dekeys only inside its granted lifetime; UDT assembly cannot mix senders/services | 361-4 6.4.9-6.4.10, 6.5, 6.6.2.6, 6.6.6, 6.6.8 | `T3Calls` supplementary configs, `T3AccessUdt*`, `T3-PDU`; pending access after stun has a C probe | **DONE**: one C-confirmed stun finding |
-| 10 | Product application parsers and queueing: LRRP, ARS, zone share, IP gateway, `dmrAirQueue` | Untrusted input is length-safe and canonical; fragment/retry ownership cannot mix senders; expiry/cancel produces one result; an air packet cannot escape its configured destination or privacy rule | Product protocols carried over 361-3 packet data | Lean+C parser vectors/fuzz corpus; TLA+ for ownership/expiry | Implemented code; only the DMR bearer behavior is spec-required |
+| 6 | SFR and split scheduler state: `sfrEngine*`, `sfrRunner*`, `slotEpoch*`, split align/slew/schedule paths | No call crosses ownership, slot, LC, or terminator boundaries under loss/duplicate/handoff; clock correction is bounded and never schedules a burst on the wrong slot | 361-1 5.1.1-5.1.2, 7.1.3, 9.1; Product scheduler rules | Extend `HotspotNet.tla`; arithmetic assertions/C vectors for epoch math | **REQUIRED** air framing; scheduler policy is implemented code |
+| 7 | AMBE air FEC decoder and voice queue | Encode/decode round trip; C0 detects four errors and corrects up to three; C1 correction and interleave positions match the implemented format; loss/concealment preserves 20 ms/60 ms order without replay across calls | 361-1 6.1 defines only socket/order | Lean+C exhaustive vectors; TLA+ for queue/call boundaries | Implemented code, not an ETSI AMBE requirement |
+| 8 | Tier III services beyond random access: ALS, stun/revive/kill, DGNA, UDT, diversion, status/poll/data | Only authenticated/eligible commands change durable state; every accepted request gets the right response; ALS keys/dekeys only inside its granted lifetime; UDT assembly cannot mix senders/services | 361-4 6.4.9-6.4.10, 6.5, 6.6.2.6, 6.6.6, 6.6.8 | `T3Calls` supplementary configs, `T3AccessUdt*`, `T3-PDU`; pending access after stun has a C probe | **DONE**: one C-confirmed stun finding |
+| 9 | Product application parsers and queueing: LRRP, ARS, zone share, IP gateway, `dmrAirQueue` | Untrusted input is length-safe and canonical; fragment/retry ownership cannot mix senders; expiry/cancel produces one result; an air packet cannot escape its configured destination or privacy rule | Product protocols carried over 361-3 packet data | Lean+C parser vectors/fuzz corpus; TLA+ for ownership/expiry | Implemented code; only the DMR bearer behavior is spec-required |

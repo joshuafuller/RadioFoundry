@@ -217,6 +217,13 @@ int main(void)
 			uint32_t rows[4];
 			dmrShortLcEncode((uint32_t)m, rows);
 			printf("%x-%x-%x-%x\n", rows[0], rows[1], rows[2], rows[3]);
+		} else if (!strcmp(code, "shortlc_dec") || !strcmp(code, "shortlc_bad")) {
+			uint8_t packed[DMR_CACH_SLC_BYTES];
+			uint32_t rows[4], slc;
+			hexbytes(in, packed);
+			dmrShortLcUnpack(packed, rows);
+			if (dmrShortLcDecode(rows, &slc)) printf("%x\n", slc);
+			else printf("reject\n");
 		} else if (!strcmp(code, "bptc")) {
 			uint8_t d[16], burst[33];
 			char rh[2] = {in[0], 0};
@@ -225,20 +232,64 @@ int main(void)
 			dmrFecBptcEncodeR(d, (uint8_t)strtoul(rh, NULL, 16), burst);
 			phex(burst, 33);
 			printf("\n");
+		} else if (!strcmp(code, "bptc_dec_r")) {
+			uint8_t burst[DMR_FEC_BURST_BYTES], payload[DMR_FEC_BPTC_PAYLOAD_BYTES], r;
+			hexbytes(in, burst);
+			if (dmrFecBptcDecodeR(burst, payload, &r) < 0) printf("reject\n");
+			else { printf("%x", r); phex(payload, sizeof payload); putchar('\n'); }
 		} else if (!strcmp(code, "dtype"))
 			printf("%llx\n", lookup(DTYPES, in));
 		else if (!strcmp(code, "lcss"))
 			printf("%llx\n", lookup(LCSS, in));
+		else if (!strcmp(code, "lcss_seq"))
+			printf("%x\n", dmr_emb_lcss((uint8_t)m));
 		else if (!strcmp(code, "sync"))
 			printf("%s\n", exp);	// checked by grep in run_fec.sh: every pattern must appear in the C
 		else if (!strcmp(code, "emb"))
 			printf("%x\n", dmrFecEmbEncode((uint8_t)(m >> 3), (m >> 2) & 1, (uint8_t)(m & 3)));
+		else if (!strcmp(code, "emb_dec")) {
+			uint8_t cc, lcss;
+			bool pi;
+			int errors = dmrFecEmbDecode((uint16_t)m, &cc, &pi, &lcss);
+			if (errors < 0) printf("reject\n");
+			else printf("%x\n", errors * 128 + cc * 8 + (pi ? 4 : 0) + lcss);
+		} else if (!strcmp(code, "cach_tact_dec")) {
+			uint8_t at, tc, lcss;
+			int fixed = dmrCachTactDecode((uint8_t)m, &at, &tc, &lcss);
+			printf("%x\n", fixed * 16 + at * 8 + tc * 4 + lcss);
+		} else if (!strcmp(code, "cach_deil")) {
+			uint8_t tact;
+			uint32_t payload;
+			dmrCachDeinterleave((uint32_t)m, &tact, &payload);
+			printf("%x\n", ((uint32_t)tact << 17) | payload);
+		} else if (!strcmp(code, "slc_hash"))
+			printf("%x\n", dmrShortLcHash((uint32_t)m));
 		else if (!strcmp(code, "slottype")) {
 			uint8_t burst[33];
 			memset(burst, 0, sizeof burst);
 			dmrFecSlotTypeEncode((uint8_t)(m >> 4), (uint8_t)(m & 15), burst);
 			phex(burst, 33);
 			printf("\n");
+		} else if (!strcmp(code, "slot_dec")) {
+			uint8_t burst[DMR_FEC_BURST_BYTES], cc, dt;
+			hexbytes(in, burst);
+			if (dmrFecSlotTypeDecode(burst, &cc, &dt)) printf("%x\n", cc * 16 + dt);
+			else printf("reject\n");
+		} else if (!strcmp(code, "privacy_field")) {
+			uint8_t a[2];
+			hexbytes(in, a);
+			printf("%x\n", dmrFecPrivacyField(a[0], a[1]));
+		} else if (!strcmp(code, "rc_field")) {
+			uint8_t a[2], field[6];
+			hexbytes(in, a);
+			dmrFecRcField(a[0], a[1], field);
+			phex(field, sizeof field);
+			putchar('\n');
+		} else if (!strcmp(code, "rc_field_dec")) {
+			uint8_t a[7], command;
+			hexbytes(in, a);
+			if (dmrFecRcFromField(a + 1, a[0], &command) < 0) printf("reject\n");
+			else printf("%x\n", command);
 		} else if (!strcmp(code, "aes256")) {
 			uint8_t a[48], out[16];
 			aes256_ctx_t ctx;

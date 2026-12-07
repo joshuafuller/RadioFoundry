@@ -42,11 +42,41 @@ def shortLcEncode (slc : Nat) : List (List Bool) :=
   let tx := colMajor (rows ++ [colParity rows 17]) 17
   (List.range 4).map fun i => (tx.drop (17 * i)).take 17
 
+/-- The same BPTC with an explicit CRC, used to check that a valid matrix with a wrong CRC is refused. -/
+def shortLcEncodeWithCrc (slc crc : Nat) : List (List Bool) :=
+  let bits := natBits 28 slc ++ natBits 8 crc
+  let rows := (List.range 3).map fun i => rowEncode hamming1712 ((bits.drop (12 * i)).take 12)
+  let tx := colMajor (rows ++ [colParity rows 17]) 17
+  (List.range 4).map fun i => (tx.drop (17 * i)).take 17
+
+/-- The four transmitted rows packed the same way as `dmrShortLcPack`. -/
+def shortLcPacked (rows : List (List Bool)) : List Nat :=
+  let bits := rows.flatten
+  (List.range 9).map fun i => bitsToNat ((bits.drop (8 * i)).take 8)
+
 /-- Figure B.9: TACT (AT, TC, LS1, LS0, H2, H1, H0) and 17 payload bits -> TX(23)..TX(0). -/
 def cachInterleave (tact : List Bool) (p : List Bool) : List Bool :=
   let t := fun i => tact.getD i false
   let q := fun i => p.getD (16 - i) false   -- P(i)
   [t 0, q 16, q 15, q 14, t 1, q 13, q 12, q 11, t 2, q 10, q 9, q 8, t 3, q 7, t 4, q 6, q 5, q 4, t 5, q 3, q 2, q 1,
    t 6, q 0]
+
+/-- Inverse of figure B.9, returning TACT then P(16)..P(0). -/
+def cachDeinterleave (tx : List Bool) : List Bool × List Bool :=
+  let tact := [tx.getD 0 false, tx.getD 4 false, tx.getD 8 false, tx.getD 12 false,
+    tx.getD 14 false, tx.getD 18 false, tx.getD 22 false]
+  let p := [tx.getD 1 false, tx.getD 2 false, tx.getD 3 false, tx.getD 5 false, tx.getD 6 false,
+    tx.getD 7 false, tx.getD 9 false, tx.getD 10 false, tx.getD 11 false, tx.getD 13 false,
+    tx.getD 15 false, tx.getD 16 false, tx.getD 17 false, tx.getD 19 false, tx.getD 20 false,
+    tx.getD 21 false, tx.getD 23 false]
+  (tact, p)
+
+/-- B.3.7 Hash ID: the Short-LC polynomial over the 24-bit address. -/
+def shortLcHash (address : Nat) : Nat := crc8 (natBits 24 address)
+
+theorem cach_interleave_roundtrip :
+    (List.range 128).all (fun t => [0, 1, 0x1ffff, 0x15555, 0x0aaaa].all fun p =>
+      cachDeinterleave (cachInterleave (natBits 7 t) (natBits 17 p)) == (natBits 7 t, natBits 17 p)) = true := by
+  native_decide
 
 end DmrFec
