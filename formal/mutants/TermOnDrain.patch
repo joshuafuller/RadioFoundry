@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Forget to dequeue the terminator so the next slot can send it again.
+--- CallTx.tla
++++ CallTx.tla
+@@ -1 +1 @@
+-        /\ air' = OnAir(Head(q)) /\ q' = Tail(q)
++        /\ air' = OnAir(Head(q)) /\ q' = (IF Head(q).kind = "T" THEN q ELSE Tail(q))

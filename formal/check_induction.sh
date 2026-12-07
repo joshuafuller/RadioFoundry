@@ -10,6 +10,7 @@ case "$target" in
 	SyncWindow) model=WakeInduction setup=TimerSetup stem=Timer ;;
 	WakeBudget) model=WakeInduction setup=BudgetSetup stem=Budget ;;
 	TermFollowsBurstF) model=CallTxInduction setup=CallSetup stem=Boundary; mutant_length=2 ;;
+	TermOnDrain) model=CallTxInduction setup=CallSetup stem=Count; mutant_length=2 ;;
 	*) echo "unknown induction target: $target" >&2; exit 2 ;;
 esac
 

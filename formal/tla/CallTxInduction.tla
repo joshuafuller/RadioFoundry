@@ -35,4 +35,15 @@ CallShape ==
 
 BoundaryInvariant == CallShape /\ TermFollowsBurstF
 BoundaryIndInv == CallState /\ BoundaryInvariant
+
+\* While draining, exactly one terminator is either the FIFO's last burst or already on air.
+CountInvariant ==
+  /\ CallShape
+  /\ TermOnDrain
+  /\ air.t >= 0
+  /\ (air.t = 1) <=> (air.last.kind = "T")
+  /\ c.phase = "drain" =>
+       IF q = <<>> THEN air.t = 1 ELSE q[Len(q)].kind = "T"
+
+CountIndInv == CallState /\ CountInvariant
 ====
