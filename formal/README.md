@@ -65,19 +65,19 @@ row or fix branch records the counterexample.
 | `CallRxData.cfg` | `DataEnds` | FAIL | **UNEXPLAINED:** current C leaves the voice call open after outbound data sync; reproduced by a temporary host probe |
 | `CallRxDataFade.cfg` | `FadeBound` | FAIL | **UNEXPLAINED:** same current-C data-refresh behavior as `CallRxData.cfg`; reproduced through 480 ms of data |
 | `CallRxEarly.cfg` | `LateEntryEvidence` | FAIL | known-answer; `BreakEarly` is documented in the Call receive table |
-| `CallTx.cfg` | `TermAfterF` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallTx.cfg` | `TermAfterF` | FAIL | pre-fix model fixed by `fix/dmr-drop-terminator` |
 | `CallTxBurstF.cfg` | `InboundBurstFNull` | FAIL | pre-fix model fixed by `fix/dmr-null-burst-f` |
 | `CallTxRotation.cfg` | `InbandRate` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
 | `CallTxStaleLc.cfg` | `SameCallLc` | FAIL | known-answer; `BreakRekey` is documented in the Call transmit table |
-| `CallTxTotAhead.cfg` | `TotAirBound` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
-| `CallTxTotTail.cfg` | `TailBound` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallTxTotAhead.cfg` | `TotAirBound` | FAIL | pre-fix model fixed by `fix/dmr-tot-overrun` |
+| `CallTxTotTail.cfg` | `TailBound` | FAIL | pre-fix model fixed by `fix/dmr-tot-overrun` |
 | `ChanAccess.cfg` | `PoliteVoice` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
 | `ChanAccessBreak.cfg` | `AllowedImpolite` | FAIL | known-answer; `BreakAdmit` is documented in the Channel access table |
 | `ChanAccessDataTot.cfg` | `DataAtTot` | FAIL | pre-fix model fixed by `fix/dmr-data-tot` |
 | `ChanAccessIp.cfg` | `IpAtLimit` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
 | `ChanAccessReply.cfg` | `RepeaterReplyImpolite` | FAIL | **UNEXPLAINED:** current C waits for `channelClear` before a solicited reply; reproduced by a temporary host probe |
-| `ChanAccessTotPermit.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
-| `ChanAccessTotTail.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `ChanAccessTotPermit.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by `fix/dmr-tot-overrun` |
+| `ChanAccessTotTail.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by `fix/dmr-tot-overrun` |
 | `ChannelStateCarry.cfg` | `NoCarry` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
 | `ChannelStateContactSlot.cfg` | `SelectedState` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
 | `ChannelStateControl.cfg` | `TxDestinationFrozen` | FAIL | pre-fix model fixed by PR #1548 (`fix/dmr-tx-target-lock`) |
@@ -150,7 +150,7 @@ row or fix branch records the counterexample.
 | `WakeBudget.cfg` | `WakeBudget` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
 | `WakeDrop.cfg` | `DropHandled` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
 | `WakeMonitor.cfg` | `QualifiedStart` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
-| `WakeTimer.cfg` | `SyncWindow` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `WakeTimer.cfg` | `SyncWindow` | FAIL | pre-fix model fixed by `fix/dmr-wake-sync-window` |
 | `DataServiceControl.cfg` | `Addressing` | FAIL | pre-fix model fixed by `fix/dmr-data-all-call` (PR #1571) |
 
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
@@ -811,12 +811,14 @@ after voice timeout. It requires data to stop immediately at expiry. Annex A per
 | `ChanAccessTotControl.cfg` | Pass, 259 distinct states. Stock, no losses. Immediate key-up with PTT held through timeout and denial until release and a fresh press. |
 | `ChanAccessBreak.cfg` | Known-answer failure. Bypass voice listen-before-talk while polite to all. `PoliteVoice` fails on a different-CC call. |
 
-The temporary `dmrCallTest` probes put a valid eight-burst packet header (CC 1, TS 1) on the simulated
+The temporary `dmrCallTest` probe put a valid eight-burst packet header (CC 1, TS 1) on the simulated
 repeater's busy slot. The data gate said busy, but polite-to-own-CC PTT started voice and sent a header.
 With a 15 s timeout, the held-PTT control sent its terminator at 15,320 ms from PTT, the last permitted
-opportunity in that replay. A release 60 ms before expiry with a 420 ms source tail sent six extra voice
-bursts and terminated at 15,680 ms without reporting timeout. A 360 ms talk-permit hold also sent six
-extra voice bursts and terminated at 15,680 ms. It reported timeout and denied held PTT until release.
+opportunity in that replay.
+
+The committed four-case test on `fix/dmr-tot-overrun` covers release tail, talk-permit delay, busy source tail, and
+queued-ahead voice. Applying only its test diff to `origin/main` sends 6, 6, 18, and 6 extra voice bursts. At
+`ab08369bc`, all four send no extra voice burst, terminate at the modeled boundary, and report timeout.
 
 The temporary `dmrDataServiceTest` probes used the real service with a simulated transmit host. An older
 pending list blocked an unconfirmed IP request from becoming a list until 8,020 ms. The new request was
@@ -887,21 +889,19 @@ field before the modeled voice transmission.
 | `CallTxStall.cfg` | Pass, 116 distinct states. A hard modem stall aborts without a terminator. |
 | `CallTxStaleLc.cfg` | Known answer. Skip the embedded LC reset on rekey. `SameCallLc` fails on the new over's B. |
 
-Temporary `dmrCallTest` probes ran the unmodified C call stack with the simulated modem. For the drop, a primed
-source kept the FIFO full and the repeater went quiet just after the first A while local slot timing continued.
-The matching terminator followed B of the second superframe, after eight voice bursts. With a busy source
-and PTT released just before the 1 s TOT, three
-new As went out after expiry and the terminator started at 2,360 ms. With PTT held, a primed source kept the FIFO
-full as the 30 s TOT expired between E (29,960 ms) and F (30,020 ms). The next A started at 30,080 ms, the slot
-due for the terminator, and the terminator started at 30,440 ms. With a two-PDU alias, GPS enabled, and a 180 s
-TOT, the decoded embedded FLCOs at superframes 255–258 were `00 05 05 05` instead of returning to voice at 257.
-On quick rekey to a private target, its headers, B–E and terminator agreed.
+The committed test on `fix/dmr-drop-terminator` primes the source FIFO and drops the repeater just after A while
+local slot timing continues. Applying only its test diff to `origin/main` puts the terminator after eight voice
+bursts. At `ae0f23396`, the call drains through F and puts the terminator after 12 voice bursts. The four-case
+`fix/dmr-tot-overrun` test above covers the former temporary TOT probes.
 
-The fixed variants change only the model. Trimming the FIFO is a model for the required behavior, not a claim that
-the current modem interface can retract queued bursts. A hard mid-over stall is the documented watchdog abort, not
-a graceful end. The C probe recorded one abort and zero terminators. Burst-F values are categories, not bit-level
-privacy encoding or chip-register behavior. This model does not cover access or wake-up, PI headers, RC signaling,
-or RF behavior.
+Temporary probes still cover the other cases. With a two-PDU alias, GPS enabled, and a 180 s TOT, the decoded
+embedded FLCOs at superframes 255–258 were `00 05 05 05` instead of returning to voice at 257. On quick rekey to a
+private target, its headers, B–E and terminator agreed.
+
+The fixed variants themselves change only the model; the local branches named above make the corresponding C
+changes and pass the host suite. A hard mid-over stall is the documented watchdog abort, not a graceful end. The C
+probe recorded one abort and zero terminators. Burst-F values are categories, not bit-level privacy encoding or
+chip-register behavior. This model does not cover access or wake-up, PI headers, RC signaling, or RF behavior.
 
 ### Transmit late-entry LC
 
@@ -1068,8 +1068,9 @@ and already-seen BS starts, short PTT, rapid voice re-key, PTT behind data, and 
 hang expiry. `WakeBreak.cfg` bypasses the outbound check and violates `QualifiedStart`
 on an unqualified start.
 
-The temporary `dmrCallTest` probes used unmodified C with the host modem simulator
-(`make -C tests/host run-call`):
+The committed `fix/dmr-wake-sync-window` test checks the first case below. Applying only its test diff to
+`origin/main` fails because the second wake has not begun at 360 ms; `66644be62` passes it. Temporary
+`dmrCallTest` probes used unmodified C with the host modem simulator for the other cases:
 
 - On a silent channel, the first wake was still waiting at 360 ms. The retry was queued at
   600 ms after the first air completion. All three CSBKs went out and no payload did.
@@ -1087,9 +1088,9 @@ The temporary `dmrCallTest` probes used unmodified C with the host modem simulat
   data burst in separate runs. The intended repeater need not have been activated and cannot
   be assumed to have heard the call. This needs a decodable co-channel BS of another CC.
 
-The variants are model switches, not firmware patches. The model covers split-listening
-voice and no-listen data, known CC on idle, and representative list/drain lengths. It does
-not prove modem reacquisition timing, unknown-CC voice sync handling, or RF interoperability.
+The variants themselves are model switches. `fix/dmr-wake-sync-window` is the corresponding local firmware patch.
+The model covers split-listening voice and no-listen data, known CC on idle, and representative list/drain lengths.
+It does not prove modem reacquisition timing, unknown-CC voice sync handling, or RF interoperability.
 
 ```sh
 cd formal/tla
