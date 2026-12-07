@@ -11,6 +11,7 @@
 #include "dmr/call/dmr_lc.h"
 #include "dmr/dmrData.h"
 #include "dmr/dmrDataService.h"
+#include "dmr/dmr_data_api.h"
 #include "dmr/dmrAes.h"
 #include "dmr/dmrPrivacy.h"
 #include "dmr/ambe/ambeFec.h"
@@ -23,6 +24,19 @@
 #include "dmr/sfr.h"
 
 void formalPdataTerminator(uint32_t dst, uint32_t src, bool firstTry, uint8_t ns, dmrBurst_t *out);
+bool formalPdataForUs(uint32_t ownId, uint32_t talkGroup, uint32_t src, uint32_t dst, bool group, bool member);
+int formalPdataServiceShort(bool group, uint32_t dst, uint32_t src, const uint8_t *data, int length, dmrBurst_t *out);
+int formalPdataServiceBursts(const dmrBurst_t *in, int count, dmrBurst_t *out);
+int formalPdataReply(uint32_t ownId, uint32_t talkGroup, uint32_t src, uint32_t dst, bool group,
+					 bool responseRequested, dmrDataRxResult_t result, uint8_t *response, uint32_t *replyDst);
+int formalPdataQueueReply(void);
+int formalPdataServiceUdp(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, uint16_t dstPort,
+					  const uint8_t *payload, int length, dmrDataPacket_t *packet, dmrDataUDP_t *udp);
+void formalPdataUdpStates(uint8_t out[5]);
+int formalPdataEmergencyTx(uint32_t ownId, uint32_t dst, bool group, uint8_t fid, uint8_t tries);
+int formalPdataEmergencyRx(uint32_t ownId, uint32_t talkGroup, uint32_t target, uint32_t source, bool group,
+					  bool member, uint8_t fid, uint32_t *eventSource);
+void formalPdataSetIpId(uint16_t id);
 
 // Keep the production PI builder private: including its translation unit lets this harness call that static function
 // without adding a firmware API solely for a proof.
@@ -75,6 +89,15 @@ static void phex(const uint8_t *b, int n)
 {
 	for (int i = 0; i < n; i++)
 		printf("%02x", b[i]);
+}
+
+static void pbursts(const dmrBurst_t *bursts, int count)
+{
+	for (int i = 0; i < count; i++)
+	{
+		printf("%02x%02x", bursts[i].dataType, bursts[i].length);
+		phex(bursts[i].payload, bursts[i].length);
+	}
 }
 
 static bool data_crypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
@@ -738,9 +761,10 @@ int main(void)
 		dmrDataSetPrivacy(NULL);
 		phex(fields, sizeof fields); putchar('\n');
 	} else if (!strcmp(code, "pdata_full_udp")) {
-		uint8_t a[1], payload[] = {0xaa, 0xbb, 0xcc};
+		uint8_t a[3], payload[] = {0xaa, 0xbb, 0xcc};
 		hexbytes(in, a);
 		bool group = a[0] != 0;
+		formalPdataSetIpId((uint16_t)(a[1] << 8 | a[2]));
 		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS] = {0};
 		dmrDataSetPrivacy(NULL);
 		dmrDataSetUdpCompression(DMR_UDPC_OFF);
@@ -758,6 +782,9 @@ int main(void)
 			udp.srcPort, udp.dstPort, udp.srcIp, udp.dstIp);
 		phex(udp.payload, udp.length); putchar('\n');
 	} else if (!strcmp(code, "pdata_full_ip")) {
+		uint8_t a[2];
+		hexbytes(in, a);
+		formalPdataSetIpId((uint16_t)(a[0] << 8 | a[1]));
 		uint8_t payload[] = {8, 0, 0, 0};
 		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS] = {0};
 		dmrDataSetPrivacy(NULL);
@@ -779,6 +806,74 @@ int main(void)
 		printf("%02x", dmrDataUdpCompress(4001, 5000));
 		dmrDataSetUdpCompression(DMR_UDPC_OFF);
 		printf("%02x\n", dmrDataUdpCompress(5000, 5001));
+	} else if (!strcmp(code, "pdata_service_for_us")) {
+		uint8_t a[14];
+		hexbytes(in, a);
+		uint32_t own = (uint32_t)a[0] << 16 | (uint32_t)a[1] << 8 | a[2];
+		uint32_t tg = (uint32_t)a[3] << 16 | (uint32_t)a[4] << 8 | a[5];
+		uint32_t src = (uint32_t)a[6] << 16 | (uint32_t)a[7] << 8 | a[8];
+		uint32_t dst = (uint32_t)a[9] << 16 | (uint32_t)a[10] << 8 | a[11];
+		printf("%02x\n", formalPdataForUs(own, tg, src, dst, a[12] != 0, a[13] != 0));
+	} else if (!strcmp(code, "pdata_service_short")) {
+		uint8_t a[DMR_DATA_MAX_PACKET]; dmrBurst_t bursts[DMR_DATA_MAX_BURSTS] = {0};
+		int n = hexbytes(in, a);
+		uint32_t dst = (uint32_t)a[1] << 16 | (uint32_t)a[2] << 8 | a[3];
+		uint32_t src = (uint32_t)a[4] << 16 | (uint32_t)a[5] << 8 | a[6];
+		int result = formalPdataServiceShort(a[0] != 0, dst, src, a + 7, n - 7, bursts);
+		printf("%02x%02x", (result >> 8) & 0xFF, result & 0xFF);
+		pbursts(bursts, result & 0xFF); putchar('\n');
+	} else if (!strcmp(code, "pdata_service_bursts")) {
+		dmrBurst_t inBursts[2] = {{.dataType = DMR_TYPE_DATA_HEADER, .length = 2, .payload = {0x12, 0x34}},
+			{.dataType = DMR_TYPE_RATE_1_2, .length = 3, .payload = {0x56, 0x78, 0x9a}}};
+		dmrBurst_t outBursts[2] = {0};
+		int result = formalPdataServiceBursts(inBursts, 2, outBursts);
+		printf("%02x%02x", (result >> 8) & 0xFF, result & 0xFF);
+		pbursts(outBursts, result & 0xFF); putchar('\n');
+	} else if (!strcmp(code, "pdata_service_reply")) {
+		uint8_t a[15], response = 0; uint32_t replyDst = 0;
+		hexbytes(in, a);
+		uint32_t own = (uint32_t)a[0] << 16 | (uint32_t)a[1] << 8 | a[2];
+		uint32_t tg = (uint32_t)a[3] << 16 | (uint32_t)a[4] << 8 | a[5];
+		uint32_t src = (uint32_t)a[6] << 16 | (uint32_t)a[7] << 8 | a[8];
+		uint32_t dst = (uint32_t)a[9] << 16 | (uint32_t)a[10] << 8 | a[11];
+		int queued = formalPdataReply(own, tg, src, dst, a[12] != 0, a[13] != 0,
+			(dmrDataRxResult_t)a[14], &response, &replyDst);
+		printf("%02x%02x%06x\n", queued, response, (unsigned)replyDst);
+	} else if (!strcmp(code, "pdata_service_queue_reply")) {
+		printf("%02x\n", formalPdataQueueReply());
+	} else if (!strcmp(code, "pdata_service_udp")) {
+		uint8_t a[DMR_DATA_UDP_MAX + 15]; dmrDataPacket_t packet = {0}; dmrDataUDP_t udp = {0};
+		int n = hexbytes(in, a);
+		if (a[1] != DMR_DATA_SMS_PREAMBLES)
+		{
+			fprintf(stderr, "pdata_service_udp preambles: vector %u, C %u\n", a[1], DMR_DATA_SMS_PREAMBLES);
+			return 2;
+		}
+		// dmrData.c keeps this counter across calls; reset it from the vector so line order cannot change later rows.
+		formalPdataSetIpId((uint16_t)(a[2] << 8 | a[3]));
+		uint32_t dst = (uint32_t)a[4] << 16 | (uint32_t)a[5] << 8 | a[6];
+		uint32_t src = (uint32_t)a[7] << 16 | (uint32_t)a[8] << 8 | a[9];
+		uint16_t srcPort = (uint16_t)(a[10] << 8 | a[11]);
+		uint16_t dstPort = (uint16_t)(a[12] << 8 | a[13]);
+		int count = formalPdataServiceUdp(a[0] != 0, dst, src, srcPort, dstPort, a + 14, n - 14, &packet, &udp);
+		printf("%02x%02x%02x%02x%06x%06x%02x%04x%04x%02x", count, packet.dpf, packet.sap, packet.group,
+			(unsigned)packet.dst, (unsigned)packet.src, packet.dataType, udp.srcPort, udp.dstPort, udp.length);
+		phex(udp.payload, udp.length); putchar('\n');
+	} else if (!strcmp(code, "pdata_service_udp_states")) {
+		uint8_t states[5]; formalPdataUdpStates(states); phex(states, 5); putchar('\n');
+	} else if (!strcmp(code, "pdata_service_emergency_tx")) {
+		uint8_t a[9]; hexbytes(in, a);
+		uint32_t own = (uint32_t)a[0] << 16 | (uint32_t)a[1] << 8 | a[2];
+		uint32_t dst = (uint32_t)a[3] << 16 | (uint32_t)a[4] << 8 | a[5];
+		printf("%04x\n", formalPdataEmergencyTx(own, dst, a[6] != 0, a[7], a[8]));
+	} else if (!strcmp(code, "pdata_service_emergency_rx")) {
+		uint8_t a[17]; uint32_t eventSource = 0; hexbytes(in, a);
+		uint32_t own = (uint32_t)a[0] << 16 | (uint32_t)a[1] << 8 | a[2];
+		uint32_t tg = (uint32_t)a[3] << 16 | (uint32_t)a[4] << 8 | a[5];
+		uint32_t target = (uint32_t)a[6] << 16 | (uint32_t)a[7] << 8 | a[8];
+		uint32_t src = (uint32_t)a[9] << 16 | (uint32_t)a[10] << 8 | a[11];
+		int result = formalPdataEmergencyRx(own, tg, target, src, a[12] != 0, a[13] != 0, a[14], &eventSource);
+		printf("%02x%06x\n", result, (unsigned)eventSource);
 	} else if (!strcmp(code, "pdata_terminator")) {
 		uint8_t a[2]; dmrBurst_t burst = {0};
 		hexbytes(in, a);

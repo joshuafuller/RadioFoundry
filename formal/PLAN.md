@@ -50,6 +50,7 @@ Order now: every item above is done. Coverage of the rest of the implemented DMR
 | 25 | Conventional call remaining paths: Full-LC class, mixed privacy/late entry, call timers | Lean + C + TLA+ | 361-1 5.1.2, 7.1-7.1.3; 361-2 5.2, 7.1.1-7.2.1 | `dmr_lc.c`, `dmr_call.c` | high | low | done: 256 classifier vectors agree; late-entry pair, PI attach/resume and fade/reply timers hold; known answers fail |
 | 25 | Tier III remaining core paths: plans, system/auth/backoff, hunt/vote, service/data lifecycle | Lean + C + TLA+ | 361-4 6.2-6.7, Annex C-D | `t3_plan.c`, `t3_sys.c`, `t3_ms.c` | high | medium | done: 1,181 new C vectors agree; eight mutants rejected; control and Fixed hold in 28 states; known-answer vote mutant fails; no new deviation |
 | 25 | Packet-data remaining paths: sizing, P_HEAD, full IP/UDP and rejection | Lean + C + existing TLA+ | 361-1 8.2/9.2; 361-3 5.3-5.7 | `dmrData.c`, `dmrDataService.c` | high | medium | done: 3,647 vectors; mixed unconfirmed data rates are accepted (C confirmed) |
+| 26 | Data-service addressing, replies, short data, UDP and emergency policy | Lean + C + TLA+ | 361-1 Annex A, 8.2/9.2; 361-2 5.3, 7.1.2.5/7.2.7; 361-3 5.3-6 | `dmrDataService.c` | high | low | done: 24 vectors; fixed model holds in 243 states; group all-call is rejected and raw short data uses U_HEAD (C confirmed) |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): packet data, BS/SFR/slot state, Tier III, hotspot, radio glue and modem engines.
 
@@ -71,7 +72,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | yes (typed Lean round trips and ranges, C vectors, field-width control) |
 | 361-1 7.3 / D.2 idle message | yes (`BS_IDLE_INFO`, `make_idle`) | yes (Lean/C exact-content vector and TLA+ outbound use) |
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
-| 361-1 Annex A / 361-2 5.2-5.3 conventional call addressing | yes (`dmr_call`: group/private filter, non-partitioned all call, own-echo suppression; radio monitor routing) | TLA+ control and mutant configs; partitioned addressing is not implemented and is out of scope |
+| 361-1 Annex A / 361-2 5.2-5.3 conventional call and packet-data addressing | yes (`dmr_call`, `dmrDataService`) | call admission models plus `DataService`; conventional packet data rejects the non-partitioned all-call (C confirmed) |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | typed Lean round trips, C build/parse vectors, CRC values and last-PDU order; Rate 3/4 response block accepted |
 | 361-1 4.5, 5.1, 6.4.2, 7.1.3, 7.3, 9.1-9.3 modem handoff | yes (HRC5000/6000 and HRC7000 `hal_dmr_modem` and BS engines) | TLA+ receive classification, LC freshness, slot/CC/RC tracking, TX FIFO/fill/drain, BS per-slot/Idle emission and engine agreement; four host probes; one C-confirmed receive-tap hash collision |
@@ -81,16 +82,16 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, two-burst acquisition, privacy attach/resume and product fade/reply timers, with known answers |
 | 361-2 5.3 call alert, radio check | yes (dmrDataService) | Lean/C wire vectors plus TLA+ request/reply behavior |
-| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | Lean/C wire vectors plus TLA+ alarm result and repeat behavior |
+| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | Lean/C wire and service admission/receive vectors plus TLA+ alarm result and repeat behavior |
 | 361-2 5.3 remote monitor | not found | - |
 | 361-2 5.4 talker alias, GPS | yes | yes (one finding) |
 | 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |
 | 361-2 6.2 wide area timing | not found | - |
 | 361-2 6.3 RC transmitter interrupt (cease) | yes | yes (TLA+; single-command C finding, fixed in #1559) |
-| 361-3 5.3 unconfirmed data | yes | TLA+ loss/duplicate/reorder model plus Lean/C sizing, P_HEAD and rejection vectors; mixed-rate acceptance finding |
+| 361-3 5.3 unconfirmed data | yes | TLA+ loss/duplicate/reorder and service-state models plus Lean/C sizing, P_HEAD, UDP service and rejection vectors; mixed-rate acceptance finding |
 | 361-3 5.4 confirmed data | yes | TLA+ sender/receive models with known answers plus exact direct-mode terminator vectors (findings) |
 | 361-3 5.6 UDP/IPv4 header compression | yes | typed compressed-header round trip plus full IPv4/UDP lengths, checksums and receive reconstruction against C |
-| 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | TLA+ Defined Data text path, responses, retries and reassembly |
+| 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | TLA+ Defined Data text path, responses, retries and reassembly; the raw service API emits U_HEAD instead of R_HEAD (C confirmed) |
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
 | 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (random access, call grants/return, power save/voting, supplementary services and UDT ownership; pending access after stun is C confirmed; PDU encoding is covered above) |
 | 361-4 6.3-6.6 radio integration | yes (`radio_sm.c` Tier III tune/send/follow, packet data, ALS, stun/kill and emergency) | yes for the engine-to-radio glue (`RadioGlue.tla`); the existing pending-access stun deviation remains C confirmed |

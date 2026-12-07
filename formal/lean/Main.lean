@@ -488,7 +488,55 @@ def main : IO Unit := do
         let expected := [DataPdu.blockOctets rate, packetBursts, confirmedPer, confirmedBlocks,
           packetBursts + 2, packetBursts + 1, packetBursts, l.blocksToFollow, l.padOctets]
         IO.println s!"pdata_counts {hexBytes (T3Pdu.octets 2 length ++ [rate, additional])} {hexBytes expected}"
-  -- Full IPv4/UDP builders and both reconstruction views. Public builders assign IDs 0, 1 and 2 in this order.
+  -- The data-service boundary: Annex A receive ownership, raw short data, replies, transparent burst lists,
+  -- unconfirmed UDP forwarding, request results, and the product emergency-alarm admission policy.
+  let serviceIds := fun own tg src dst group member =>
+    T3Pdu.octets 3 own ++ T3Pdu.octets 3 tg ++ T3Pdu.octets 3 src ++ T3Pdu.octets 3 dst ++
+      [if group then 1 else 0, if member then 1 else 0]
+  for (src, dst, group, member) in
+      [(0x040506, 0x010203, false, false), (0x010203, 0x010203, false, false),
+       (0x040506, 0x0a0b0c, true, false), (0x040506, 0x111111, true, true),
+       (0x040506, 0x111111, true, false), (0x040506, 0xffffff, true, false)] do
+    let args := serviceIds 0x010203 0x0a0b0c src dst group member
+    let accepted := DataPdu.serviceForUs 0x010203 0x0a0b0c src dst group member
+    IO.println s!"pdata_service_for_us {hexBytes args} {hexBytes [if accepted then 1 else 0]}"
+  let shortData := [0xaa, 0xbb, 0xcc]
+  for group in [false, true] do
+    let args := [if group then 1 else 0] ++ T3Pdu.octets 3 0x010203 ++ T3Pdu.octets 3 0x040506 ++ shortData
+    IO.println s!"pdata_service_short {hexBytes args} {hexBytes (DataPdu.serviceShortCurrent group 0x010203 0x040506 shortData)}"
+  IO.println "pdata_service_bursts 00 010206021234070356789a"
+  let replyArgs := fun src dst group request result =>
+    (serviceIds 0x010203 0x0a0b0c src dst group false).dropLast ++ [if request then 1 else 0, result]
+  for (src, dst, group, request, result, queued, response) in
+      [(0x040506, 0x010203, false, true, 4, 1, 0x83),
+       (0x040506, 0x010203, false, true, 5, 1, 0x4b),
+       (0x040506, 0x0a0b0c, true, true, 4, 0, 0),
+       (0x040506, 0x111111, false, true, 4, 0, 0),
+       (0x040506, 0x010203, false, false, 4, 0, 0)] do
+    let output := [queued, response] ++ T3Pdu.octets 3 (if queued == 1 then src else 0)
+    IO.println s!"pdata_service_reply {hexBytes (replyArgs src dst group request result)} {hexBytes output}"
+  IO.println "pdata_service_queue_reply 00 07"
+  let servicePreambles := 2
+  for group in [false, true] do
+    let ipId := 0
+    let args := [if group then 1 else 0, servicePreambles] ++ T3Pdu.octets 2 ipId ++
+      T3Pdu.octets 3 0x010203 ++ T3Pdu.octets 3 0x040506 ++
+      T3Pdu.octets 2 50000 ++ T3Pdu.octets 2 161 ++ [0xaa]
+    let output := [DataPdu.serviceUdpBursts servicePreambles 1, 2, 4, if group then 1 else 0] ++ T3Pdu.octets 3 0x010203 ++
+      T3Pdu.octets 3 0x040506 ++ [7] ++ T3Pdu.octets 2 50000 ++ T3Pdu.octets 2 161 ++ [1, 0xaa]
+    IO.println s!"pdata_service_udp {hexBytes args} {hexBytes output}"
+  IO.println "pdata_service_udp_states 00 0203040404"
+  IO.println s!"pdata_service_emergency_tx {hexBytes (T3Pdu.octets 3 1 ++ T3Pdu.octets 3 2 ++ [1, 0, 3])} 01c3"
+  let emergencyRx := fun target source group member fid =>
+    T3Pdu.octets 3 1 ++ T3Pdu.octets 3 9 ++ T3Pdu.octets 3 target ++ T3Pdu.octets 3 source ++
+      [if group then 1 else 0, if member then 1 else 0, fid]
+  for (target, source, group, member, fid, result) in
+      [(9, 2, true, false, 0, 3), (10, 2, true, false, 0, 2),
+       (0xffffff, 2, true, false, 0x10, 3), (1, 2, false, false, 0, 3),
+       (1, 2, false, false, 1, 0)] do
+    let eventSource := if result % 2 == 1 then source else 0
+    IO.println s!"pdata_service_emergency_rx {hexBytes (emergencyRx target source group member fid)} {hexBytes ([result] ++ T3Pdu.octets 3 eventSource)}"
+  -- Full IPv4/UDP builders and both reconstruction views. Each vector carries its initial IPv4 ID so vectors are independent.
   let payload := [0xaa, 0xbb, 0xcc]
   let sourceIp := 0x0c040506
   for (group, identification) in [(false, 0), (true, 1)] do
@@ -497,12 +545,12 @@ def main : IO Unit := do
     let wire := UdpIp.udpIpv4 sourceIp destinationIp identification ttl 50000 161 payload
     let observed := [1, 1, 1, 17, ttl, 11, 3] ++ T3Pdu.octets 2 50000 ++ T3Pdu.octets 2 161 ++
       T3Pdu.octets 4 sourceIp ++ T3Pdu.octets 4 destinationIp ++ payload
-    IO.println s!"pdata_full_udp {hexBytes [if group then 1 else 0]} {hexBytes (wire ++ observed)}"
+    IO.println s!"pdata_full_udp {hexBytes ([if group then 1 else 0] ++ T3Pdu.octets 2 identification)} {hexBytes (wire ++ observed)}"
   let otherPayload := [8, 0, 0, 0]
   let otherDst := 0x0c010203
   let otherWire := UdpIp.ipv4Packet sourceIp otherDst 2 64 1 otherPayload
   let otherObserved := [1, 0, 1, 64, 4] ++ T3Pdu.octets 4 sourceIp ++ T3Pdu.octets 4 otherDst ++ otherPayload
-  IO.println s!"pdata_full_ip 00 {hexBytes (otherWire ++ otherObserved)}"
+  IO.println s!"pdata_full_ip {hexBytes (T3Pdu.octets 2 2)} {hexBytes (otherWire ++ otherObserved)}"
   IO.println s!"pdata_compress_policy 00 {hexBytes [0, 1, 1, 0]}"
   for first in [0, 1] do
     for ns in List.range 8 do

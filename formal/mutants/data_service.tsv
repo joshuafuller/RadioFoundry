@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+Own packet is accepted	core/dmr/dmrDataService.c	if (packet->src == channel.ownId)	if (packet->src != channel.ownId)
+Individual destination comparison is inverted	core/dmr/dmrDataService.c	return (packet->dst == channel.ownId);	return (packet->dst != channel.ownId);
+Reply queue rejects available space	core/dmr/dmrDataService.c	if (next != replyReadIdx)// full: the sender will retry	if (next == replyReadIdx)// mutant
+Short data uses the raw header	core/dmr/dmrDataService.c	DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA	DMR_DPF_RAW_SHORT, DMR_SAP_SHORT_DATA
+Transparent burst list loses its last burst	core/dmr/dmrDataService.c	memmove(txBursts, bursts, count * sizeof(dmrBurst_t));	memmove(txBursts, bursts, (count - 1) * sizeof(dmrBurst_t));
+UDP service loses one configured preamble	core/dmr/dmrDataService.h	#define DMR_DATA_SMS_PREAMBLES\t\t2\t\t// preamble CSBKs before an SMS, gives receivers time to sync	#define DMR_DATA_SMS_PREAMBLES\t\t1\t\t// mutant
+UDP completion result is inverted	core/dmr/dmrDataService.c	udpReq.state = ok ? DMR_REQ_OK : DMR_REQ_FAILED;	udpReq.state = ok ? DMR_REQ_FAILED : DMR_REQ_OK;
+UDP retry exhaustion reports success	core/dmr/dmrDataService.c	udpTxDone(false);	udpTxDone(true);
+Emergency transmit loses the group flag	core/dmr/dmrDataService.c	emg.group = group;	emg.group = false;
+Emergency receive reverses the group flag	core/dmr/dmrDataService.c	bool group = (csbk[2] & 0x80) == 0;	bool group = (csbk[2] & 0x80) != 0;

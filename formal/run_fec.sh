@@ -12,7 +12,7 @@ grep -v ' unsupported$' "$OUT/lean.txt" > /dev/null
 cc -std=c11 -O1 -ffunction-sections -fdata-sections -DCONFIG_HOTSPOT_SPLIT=1 -Icore -Ihal -Iinclude -I. -Wl,--gc-sections \
 	-o "$OUT/fec_vectors" formal/harness/fec_vectors.c core/dmr/fec/dmrFec.c core/dmr/fec/dmrCach.c core/dmr/bsOutbound.c \
 	core/dmr/call/dmr_lc.c core/dmr/sfr.c core/dmr/dmrPrivacy.c core/dmr/dmrAes.c core/dmr/ambe/ambeFec.c \
-	${EXTRA_SRC:-core/dmr/dmrData.c formal/harness/pdata_service_access.c core/fec/trellis.c core/hotspot/dmrDataFrame.c core/dmr/trunk/t3_pdu.c core/dmr/trunk/t3_plan.c core/dmr/trunk/t3_sys.c} \
+	${EXTRA_SRC:-formal/harness/pdata_data_access.c formal/harness/pdata_service_access.c core/fec/trellis.c core/hotspot/dmrDataFrame.c core/dmr/trunk/t3_pdu.c core/dmr/trunk/t3_plan.c core/dmr/trunk/t3_sys.c} \
 	2> "$OUT/cc.log" || { cat "$OUT/cc.log"; exit 2; }
 "$OUT/fec_vectors" < "$OUT/lean.txt" > "$OUT/c.txt" 2> "$OUT/trellis.txt"
 cc -std=c11 -O2 -Icore -Ihal -Iinclude -I. -o "$OUT/soft_decoders" formal/harness/soft_decoders.c \
