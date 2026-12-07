@@ -2,6 +2,7 @@
 -- Copyright (c) 2026 The RadioFoundry Authors
 import DmrFec.Crc
 import DmrFec.Embedded
+import DmrFec.Fields
 
 /-!
 TS 102 361-1 V2.7.1 B.2.2.2, figures B.4A and tables B.5A/B.5B. RC(10)..RC(0) are protected by
@@ -20,6 +21,12 @@ def rcBptcEncode (info : Nat) : Nat :=
   bitsToNat ((List.range 32).map fun tx => matrix.getD (tx * 17 % 32) false)
 
 def rcEncode (command : Nat) : Nat := rcBptcEncode (rcInfo command)
+
+/-- Clause 6.4.2 outbound RC field: EMB high octet, RC Single Burst BPTC, EMB low octet. -/
+def rcField (cc command : Nat) : List Nat :=
+  let emb := embPdu cc true 0
+  let rc := rcEncode command
+  [emb >>> 8, rc >>> 24 &&& 0xff, rc >>> 16 &&& 0xff, rc >>> 8 &&& 0xff, rc &&& 0xff, emb &&& 0xff]
 
 /-- The firmware contract: nearest valid RC command, accepted through three bit errors. -/
 def rcDecode (field : Nat) : Option (Nat × Nat) :=

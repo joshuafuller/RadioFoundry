@@ -7,6 +7,9 @@ open DmrFec
 
 def hex (x : Nat) : String := String.ofList (Nat.toDigits 16 x)
 def hexBytes (bs : List Nat) : String := String.join (bs.map fun b => (if b < 16 then "0" else "") ++ hex b)
+def bytesOfBits (bs : List Bool) : List Nat :=
+  (List.range ((bs.length + 7) / 8)).map fun i => bitsToNat ((bs.drop (8 * i)).take 8)
+def flipBit (bs : List Bool) (i : Nat) : List Bool := (bs.toArray.modify i (!·)).toList
 
 /-- Deterministic pseudo-random stream (64-bit LCG), so the vectors are the same every run. -/
 def lcg (s : Nat) : Nat := (s * 6364136223846793005 + 1442695040888963407) % 2 ^ 64
@@ -55,12 +58,27 @@ def main : IO Unit := do
     let slc := bitsToNat (natBits 32 (m.foldl (fun a b => a * 256 + b) 0) |>.drop 4)
     let rows := shortLcEncode slc
     IO.println s!"shortlc {hex slc} {String.intercalate "-" (rows.map fun r => hex (bitsToNat r))}"
+    IO.println s!"shortlc_dec {hexBytes (shortLcPacked rows)} {hex slc}"
+    if slc % 5 == 0 then
+      IO.println s!"shortlc_bad {hexBytes (shortLcPacked (shortLcEncodeWithCrc slc ((crc8 (natBits 28 slc) + 1) % 256)))} reject"
   for tact in List.range 128 do
     for _ in [0:4] do
       let (m, s) := randBytes seed 3
       seed := s
       let p := (m.foldl (fun a b => a * 256 + b) 0) % 2 ^ 17
-      IO.println s!"cachil {hex (tact * 2 ^ 17 + p)} {hex (bitsToNat (cachInterleave (natBits 7 tact) (natBits 17 p)))}"
+      let air := bitsToNat (cachInterleave (natBits 7 tact) (natBits 17 p))
+      IO.println s!"cachil {hex (tact * 2 ^ 17 + p)} {hex air}"
+      IO.println s!"cach_deil {hex air} {hex (tact * 2 ^ 17 + p)}"
+  for d in List.range 16 do
+    let cw := hamming0704.encode d
+    IO.println s!"cach_tact_dec {hex cw} {hex d}"
+    for bit in List.range 7 do
+      IO.println s!"cach_tact_dec {hex (cw ^^^ (1 <<< bit))} {hex (16 + d)}"
+  for _ in [0:300] do
+    let (m, s) := randBytes seed 3
+    seed := s
+    let address := m.foldl (fun a b => a * 256 + b) 0
+    IO.println s!"slc_hash {hex address} {hex (shortLcHash address)}"
   IO.println s!"bs_idle d2 {hexBytes bsIdleInfo}"
   for d in List.range 16 do
     let p := (d * 0x1234 + 0x55) % 2 ^ 17
@@ -70,17 +88,35 @@ def main : IO Unit := do
     let (m, s) := randBytes seed 12
     seed := s
     let r := if t < 300 then 0 else t % 16
-    IO.println s!"bptc {hex r}{hexBytes m} {hexBytes ((List.range 33).map fun i => bitsToNat (((bptcBurst (natBits 4 r) (bitsOfBytes m)).drop (8 * i)).take 8))}"
+    let burst := bptcBurst (natBits 4 r) (bitsOfBytes m)
+    IO.println s!"bptc {hex r}{hexBytes m} {hexBytes (bytesOfBits burst)}"
+    IO.println s!"bptc_dec_r {hexBytes (bytesOfBits burst)} {hex r}{hexBytes m}"
+    if t < 100 then
+      let bad := flipBit burst (1 + t % 97) -- R(3) at bit 0 is deliberately outside every codeword
+      IO.println s!"bptc_dec_r {hexBytes (bytesOfBits bad)} {hex r}{hexBytes m}"
   -- SYNC, Data Type and LCSS constants; EMB and slot type fields, every value
   for (n, v) in syncPatterns do IO.println s!"sync {n} {hex v}"
   for (n, v) in dataTypes.filter (·.1 != "usbd") do IO.println s!"dtype {n} {hex v}"
   for (n, v) in lcssValues do IO.println s!"lcss {n} {hex v}"
+  for i in List.range 8 do IO.println s!"lcss_seq {hex i} {hex (voiceLcss i)}"
   for cc in List.range 16 do
     for p in [false, true] do
       for l in List.range 4 do
-        IO.println s!"emb {hex (cc * 8 + (if p then 4 else 0) + l)} {hex (embPdu cc p l)}"
+        let d := cc * 8 + (if p then 4 else 0) + l
+        let cw := embPdu cc p l
+        IO.println s!"emb {hex d} {hex cw}"
+        IO.println s!"emb_dec {hex cw} {hex d}"
+        IO.println s!"emb_dec {hex (cw ^^^ (1 <<< ((cc + l) % 16)))} {hex (128 + d)}"
+        IO.println s!"emb_dec {hex (cw ^^^ (1 <<< ((cc + l) % 16)) ^^^ (1 <<< ((cc + l + 7) % 16)))} {hex (256 + d)}"
     for dt in List.range 16 do
-      IO.println s!"slottype {hex (cc * 16 + dt)} {hexBytes ((List.range 33).map fun i => bitsToNat (((slotTypeBurst cc dt).drop (8 * i)).take 8))}"
+      let d := cc * 16 + dt
+      let burst := slotTypeBurst cc dt
+      IO.println s!"slottype {hex d} {hexBytes (bytesOfBits burst)}"
+      IO.println s!"slot_dec {hexBytes (bytesOfBits burst)} {hex d}"
+      IO.println s!"slot_dec {hexBytes (bytesOfBits (flipBit burst (98 + (cc + dt) % 10)))} {hex d}"
+  for keyId in List.range 256 do
+    for alg in List.range 8 do
+      IO.println s!"privacy_field {hexBytes [alg, keyId]} {hex (privacyField alg keyId)}"
   -- Message CRC over complete words, including a test pad on odd lengths; raw and rate-masked block CRCs.
   for len in [1:41] do
     let (m, s) := randBytes seed len
@@ -116,6 +152,10 @@ def main : IO Unit := do
       IO.println s!"crc9_masked {input} {hex (check ^^^ mask)}"
   for command in List.range 16 do
     IO.println s!"rc_info {hex command} {hex (rcInfo command)}"
+    for cc in List.range 16 do
+      let field := rcField cc command
+      IO.println s!"rc_field {hexBytes [cc, command]} {hexBytes field}"
+      IO.println s!"rc_field_dec {hexBytes (cc :: field)} {hex command}"
   for info in List.range 2048 do
     IO.println s!"rc_info_decode {hex info} {rcInfoDecode info}"
   -- B.2.2.2: every command and every received word through the promised three-bit correction radius.

@@ -37,6 +37,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, then the modem driver contracts.
 | 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
+| 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; soft combiner can report a changed payload whose CRC fails (C confirmed) |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles and data PDUs.
 
@@ -47,7 +48,7 @@ diff or TLA+ model with mutants or a known-answer config.
 
 | Spec clause | Implemented | Proved |
 |---|---|---|
-| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | yes (Lean/C vectors and decoder contracts, including RC Single Burst BPTC) |
+| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | yes (Lean/C vectors and decoder contracts, including soft BPTC, repeated-burst combining, CACH/Short LC, and RC Single Burst BPTC; one soft-combiner checksum-contract finding) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
 | 361-1 7.1.3, 9.1 / 361-2 5.1.1 standalone SFR repeat | yes | TLA+ order, fields, late entry, handover, collision, user roles and CWID; two C-confirmed findings |
 | 361-1 5.1 BS timing | yes (`bsOutbound`, `slotEpoch`, split hotspot) | yes (TLA+ alternation, TC/AT alignment, continuous Idle/hang and terminator checks; graceful-stop finding) |

@@ -18,6 +18,9 @@ def dataTypes : List (String × Nat) :=
 
 def lcssValues : List (String × Nat) := [("single", 0), ("first", 1), ("last", 2), ("continuation", 3)]
 
+/-- Table 9.20 across voice bursts A-F; outside A-F there is no embedded fragment. -/
+def voiceLcss (voiceIndex : Nat) : Nat := [0, 1, 3, 3, 2, 0].getD voiceIndex 0
+
 /-- The SYNC patterns are each other's symbol-wise complement (voice vs data). Dibits map to symbols 01 +3, 00 +1,
 10 -1, 11 -3 (TS 102 361-1 table 10.3), so negating a symbol flips the high bit of its dibit. -/
 def dibitComplement (x : Nat) : Nat := x ^^^ 0xAAAAAAAAAAAA
@@ -28,5 +31,12 @@ def embPdu (cc : Nat) (pi : Bool) (lcss : Nat) : Nat := qr1607.encode (cc * 8 + 
 def slotTypeBurst (cc dt : Nat) : List Bool :=
   let cw := natBits 20 (golay2008.encode (cc * 16 + dt))
   List.replicate 98 false ++ cw.take 10 ++ List.replicate 48 false ++ cw.drop 10 ++ List.replicate 98 false
+
+/-- Clause 6.4.2 privacy field: Hamming(16,11,4), each encoded bit repeated, then the B.1 interleave. -/
+def privacyField (alg keyId : Nat) : Nat :=
+  let row := natBits 16 (hamming1611.encode (keyId * 8 + alg % 8))
+  bitsToNat ((List.range 32).map fun tx => (row.flatMap fun b => [b, b]).getD (tx * 17 % 32) false)
+
+theorem voice_lcss_sequence : (List.range 8).map voiceLcss = [0, 1, 3, 3, 2, 0, 0, 0] := by native_decide
 
 end DmrFec

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Soft decoding and remaining LC/FEC entry points
+soft BPTC interleave x183	core/dmr/fec/dmrSoftBptc.c	for (int k = 0, i = 0; k < DMR_SOFT_BPTC_BITS; k++, i += 181)	for (int k = 0, i = 0; k < DMR_SOFT_BPTC_BITS; k++, i += 183)
+soft BPTC reverses channel LLR	core/dmr/fec/dmrSoftBptc.c	w->ch[k] = clamp8(llr[i]);	w->ch[k] = clamp8(-llr[i]);
+soft BPTC skips acceptance check	core/dmr/fec/dmrSoftBptc.c	(accept != NULL && !accept(payload, ctx))	false
+combiner compares matching hard bits	core/dmr/fec/dmrSoftComb.c	d += (a[i] > 0) != (b[i] > 0);	d += (a[i] > 0) == (b[i] > 0);
+combiner reverses candidate score	core/dmr/fec/dmrSoftComb.c	? v[i] : -v[i];	? -v[i] : v[i];
+combiner accepts lower score	core/dmr/fec/dmrSoftComb.c	score(set->v, comb, r, burst) <= score(set->v, payload, r, burst)	score(set->v, comb, r, burst) >= score(set->v, payload, r, burst)
+TACT LCSS shifted four	core/dmr/fec/dmrCach.c	*lcss = (code >> 3) & 3u;	*lcss = (code >> 4) & 3u;
+Short LC hash omits one address bit	core/dmr/fec/dmrCach.c	return crc8_bits(address & 0xFFFFFFu, 24);	return crc8_bits(address & 0xFFFFFFu, 23);
+Short LC accepts wrong CRC	core/dmr/fec/dmrCach.c	ok &= dmrShortLcCrc8(s) == (uint8_t)all;	ok &= dmrShortLcCrc8(s) != (uint8_t)all;
+BPTC decoder interleave x183	core/dmr/fec/dmrFec.c	for (unsigned k = 1, i = 181; k < BPTC_BITS; k++, i += 181)	for (unsigned k = 1, i = 181; k < BPTC_BITS; k++, i += 183)
+EMB decoder reads PI bit one	core/dmr/fec/dmrFec.c	*pi = (d & 0x04) != 0;	*pi = (d & 0x02) != 0;
+slot decoder repeats first half	core/dmr/fec/dmrFec.c	burstBit(burst, SLOT_TYPE_SECOND + i)	burstBit(burst, SLOT_TYPE_FIRST + i)
+privacy field complements repeated bit	core/dmr/fec/dmrFec.c	field |= bit << (31 - (((2 * j + 1) * 17) % 32));	field |= (bit ^ 1u) << (31 - (((2 * j + 1) * 17) % 32));
+RC field clears PI	core/dmr/fec/dmrFec.c	dmrFecEmbEncode(colorCode, true, 0)	dmrFecEmbEncode(colorCode, false, 0)
+LCSS burst E is continuation	core/dmr/call/dmr_lc.c	DMR_LCSS_LAST, DMR_LCSS_SINGLE	DMR_LCSS_CONTINUATION, DMR_LCSS_SINGLE
