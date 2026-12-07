@@ -71,7 +71,7 @@ row or fix branch records the counterexample.
 | `CallTxStaleLc.cfg` | `SameCallLc` | FAIL | known-answer; `BreakRekey` is documented in the Call transmit table |
 | `CallTxTotAhead.cfg` | `TotAirBound` | FAIL | pre-fix model fixed by `fix/dmr-tot-overrun` |
 | `CallTxTotTail.cfg` | `TailBound` | FAIL | pre-fix model fixed by `fix/dmr-tot-overrun` |
-| `ChanAccess.cfg` | `PoliteVoice` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `ChanAccess.cfg` | `PoliteVoice` | FAIL | pre-fix model fixed by `fix/dmr-polite-cc-data` |
 | `ChanAccessBreak.cfg` | `AllowedImpolite` | FAIL | known-answer; `BreakAdmit` is documented in the Channel access table |
 | `ChanAccessDataTot.cfg` | `DataAtTot` | FAIL | pre-fix model fixed by `fix/dmr-data-tot` |
 | `ChanAccessIp.cfg` | `IpAtLimit` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
@@ -541,8 +541,11 @@ Finding vectors keep the spec expectation. Run `LC_FINDINGS=1 formal/run_fec.sh`
 | GPS rejects a valid coordinate pair (§§7.1.1.3, 7.2.15–7.2.17) | `080000000000000000` | Latitude 0°, longitude 0°, position error code 0 (less than 2 m). | Rejected as no fix, regardless of the position error field. |
 
 Position error code 7 may indicate a failed fix under §7.2.15. The model still decodes its coordinate fields.
-The same rejection at codes 0–6 is not explained by that note. In all, 30 `ta_push_finding` and eight
-`gps_decode_finding` vectors disagree, including the code 7 policy case.
+The same rejection at codes 0-6 is not explained by that note. On `origin/main`, 31 `ta_push_finding` trace rows and
+eight `gps_decode_finding` vectors disagree. `fix/dmr-alias-code-units` has RED `eef96bb9f` and GREEN `3c72cd04b`;
+`fix/dmr-gps-zero` has RED `5ff4379a7` and GREEN `23e440fe4`. With both production fixes overlaid, the finding run
+has only three disagreements: two trace rows for the existing in-band-NUL padding policy and one GPS code-7 policy
+vector. No passing kind changed.
 
 The complete gate agrees on 146,572 vectors (5,547 for this lane). Changing Lean's GPS opcode from 8 to 9 makes 1,208
 vectors disagree. `mutants/lc.tsv` checks ten mistakes across all seven C entry points, with no survivors.

@@ -347,6 +347,9 @@ was reproduced by running that commit's test against the C from before the fix.
 | Repeater wake observation exceeds `T_SyncWu` | 361-1 F.1 | [`WakeTimer.cfg`](tla/WakeTimer.cfg) | `tests/host/dmrCallTest.c:1072` at `66644be62`; test-only replay fails because the second wake has not begun at 360 ms | `fix/dmr-wake-sync-window`: combined test and fix `66644be62` |
 | Repeater-drop terminator follows a partial superframe | 361-1 5.1.2.3; 361-2 5.2 | [`CallTx.cfg`](tla/CallTx.cfg) | `tests/host/dmrCallTest.c:1481` at `ae0f23396`; test-only replay sends 8 voice bursts before the terminator | `fix/dmr-drop-terminator`: combined test and fix `ae0f23396` |
 | Voice transmit timeout overruns through queued or tail bursts | 361-2 6.1 | [`CallTxTotAhead.cfg`](tla/CallTxTotAhead.cfg), [`CallTxTotTail.cfg`](tla/CallTxTotTail.cfg), [`ChanAccessTotPermit.cfg`](tla/ChanAccessTotPermit.cfg), [`ChanAccessTotTail.cfg`](tla/ChanAccessTotTail.cfg) | `tests/host/dmrCallTest.c:717` at `ab08369bc`; test-only replay fails all 4 cases with 6, 6, 18, and 6 extra voice bursts | `fix/dmr-tot-overrun`: combined test and fix `ab08369bc` |
+| Polite-to-own-color-code voice keys over matching packet data | 361-1 5.2.1.6, 5.2.2.2.5-6 | [`ChanAccess.cfg`](tla/ChanAccess.cfg) | `tests/host/dmrCallTest.c:2131` in `959e2645d`; 1 failure against parent `a4b7d594f` with only the test hunk | `fix/dmr-polite-cc-data`: combined test and fix `959e2645d` |
+| Talker Alias completion counts rendered characters instead of code units | 361-2 5.4.3, 7.2.18-7.2.19 | [`ta_push_finding`](lean/Main.lean) | `tests/host/dmrCallTest.c:2815` at `eef96bb9f`; 1 failure in 8,135 checks | `fix/dmr-alias-code-units`: test `eef96bb9f`, fix `3c72cd04b` |
+| GPS Info rejects valid 0°, 0° coordinates for error codes 0-6 | 361-2 7.2.15-7.2.17 | [`gps_decode_finding`](lean/Main.lean) | `tests/host/dmrCallTest.c:3377` at `5ff4379a7`; 7 failures in 8,141 checks | `fix/dmr-gps-zero`: test `5ff4379a7`, fix `23e440fe4` |
 
 ## Audit corrections to `PLAN.md`
 
@@ -379,13 +382,14 @@ proofs. A listed local fix remains a gap here until it lands.
    `CallTxTotTail.cfg`, `ChanAccessTotPermit.cfg`, `ChanAccessTotTail.cfg`, and the four-case
    `fix/dmr-tot-overrun` test-only RED replay demonstrate the violation; `ab08369bc` enforces the on-air bound.
 4. Polite-to-own-color-code access can key over same-color-code packet data, contrary to 361-1 5.2.1.6 and
-   5.2.2.2.5-6 (`ChanAccess.cfg`).
+   5.2.2.2.5-6. `ChanAccess.cfg` and the reproduced host test fail; `fix/dmr-polite-cc-data` commit `959e2645d`
+   applies the existing combined test and fix.
 5. The data path ignores the configured `T_TO` during an in-progress list. `ChanAccessDataTot.cfg` and the
    `fix/dmr-data-tot` RED test demonstrate the 361-2 6.1 violation; `580efb3fb` applies the immediate cutoff.
 6. Talker-alias completion counts rendered characters rather than the code units required by 361-2 5.4.3 and
-   7.2.18-7.2.19 (`ta_push_finding`).
+   7.2.18-7.2.19. The `ta_push_finding` RED test is `eef96bb9f`; `3c72cd04b` fixes it.
 7. GPS Info rejects the valid 0°, 0° coordinate for error codes 0-6, contrary to 361-2 7.2.15-7.2.17
-   (`gps_decode_finding`).
+   (`gps_decode_finding`). The RED test is `5ff4379a7`; `23e440fe4` fixes it while retaining the code-7 no-fix policy.
 8. Tier III access skips the required random backoff after Mask, Service Function, or AT inhibition
    (`T3AccessBlocked.cfg`; 361-4 6.2.1.1.6; `fix/dmr-t3-blocked-backoff` `3a844b1d0`).
 9. Tier III TRand_TC can cut short the last NWait + 1 answer window (`T3AccessDeadline.cfg`;
