@@ -50,8 +50,11 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
 
 ## Expected TLC outcomes
 
-Every row below is expected to fail. This is the complete set of failing configurations reported by the TLC audit;
-passing controls are documented with their model sections. A pre-fix configuration deliberately retains the old C
+Every row below is expected to fail. With the known-answer and mutant configurations (`*Known*`, `*Broken*`,
+`*Mutant*`), each documented with its model and failing by design, this is the complete set of failing configurations
+reported by the TLC audit (rechecked 2026-12-07: 222 configurations); passing controls are documented with their model
+sections. TLC reports the first invariant it finds violated, so a configuration listing several can name a different one
+first; each row's named invariant was checked alone. A pre-fix configuration deliberately retains the old C
 behavior after the named fix branch. `UNEXPLAINED` means the configuration still describes current C, but no finding
 row or fix branch records the counterexample.
 
@@ -146,6 +149,7 @@ row or fix branch records the counterexample.
 | `WakeDrop.cfg` | `DropHandled` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
 | `WakeMonitor.cfg` | `QualifiedStart` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
 | `WakeTimer.cfg` | `SyncWindow` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `DataServiceControl.cfg` | `Addressing` | FAIL | pre-fix model fixed by `fix/dmr-data-all-call` (PR #1571) |
 
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 
