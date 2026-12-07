@@ -48,6 +48,105 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir ../../build/formal/tlc-CnfDataWrap -config CnfDataWrap.cfg CnfDataWrap
 ```
 
+## Expected TLC outcomes
+
+Every row below is expected to fail. This is the complete set of failing configurations reported by the TLC audit;
+passing controls are documented with their model sections. A pre-fix configuration deliberately retains the old C
+behavior after the named fix branch. `UNEXPLAINED` means the configuration still describes current C, but no finding
+row or fix branch records the counterexample.
+
+| Config | Invariant | Expected | Reason |
+|---|---|---|---|
+| `BsOutboundControl.cfg` | `GracefulStopDropsNothing` | FAIL | pre-fix model fixed by `fix/dmr-split-graceful-stop` |
+| `CallRx.cfg` | `NewOverIdentity` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallRxData.cfg` | `DataEnds` | FAIL | **UNEXPLAINED:** current C leaves the voice call open after outbound data sync; reproduced by a temporary host probe |
+| `CallRxDataFade.cfg` | `FadeBound` | FAIL | **UNEXPLAINED:** same current-C data-refresh behavior as `CallRxData.cfg`; reproduced through 480 ms of data |
+| `CallRxEarly.cfg` | `LateEntryEvidence` | FAIL | known-answer; `BreakEarly` is documented in the Call receive table |
+| `CallTx.cfg` | `TermAfterF` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallTxRotation.cfg` | `InbandRate` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallTxStaleLc.cfg` | `SameCallLc` | FAIL | known-answer; `BreakRekey` is documented in the Call transmit table |
+| `CallTxTotAhead.cfg` | `TotAirBound` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallTxTotTail.cfg` | `TailBound` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `ChanAccess.cfg` | `PoliteVoice` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `ChanAccessBreak.cfg` | `AllowedImpolite` | FAIL | known-answer; `BreakAdmit` is documented in the Channel access table |
+| `ChanAccessIp.cfg` | `IpAtLimit` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `ChanAccessReply.cfg` | `RepeaterReplyImpolite` | FAIL | **UNEXPLAINED:** current C waits for `channelClear` before a solicited reply; reproduced by a temporary host probe |
+| `ChanAccessTotPermit.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `ChanAccessTotTail.cfg` | `VoiceAtTot` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `ChannelStateCarry.cfg` | `NoCarry` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateContactSlot.cfg` | `SelectedState` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateControl.cfg` | `TxDestinationFrozen` | FAIL | pre-fix model fixed by PR #1548 (`fix/dmr-tx-target-lock`) |
+| `ChannelStateModem.cfg` | `ModemRouting` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateMonitor.cfg` | `RxFilters` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateRxRetune.cfg` | `RxRetuneEnds` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateStale.cfg` | `SelectedState` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateTxRetune.cfg` | `TxRfFrozen` | FAIL | known-answer mutant documented in the Channel, zone and VFO state table |
+| `ChannelStateTxTarget.cfg` | `TxDestinationFrozen` | FAIL | pre-fix model fixed by PR #1548 (`fix/dmr-tx-target-lock`) |
+| `CnfData.cfg` | `OkMeansDelivered` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `CnfDataOurs.cfg` | `OkMeansDelivered` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `CnfDataOursEvict.cfg` | `OkMeansDelivered` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `CnfDataOursExpire.cfg` | `AtMostOnce` | FAIL | known-answer; the Confirmed data receive section documents the bounded 20 s duplicate-history policy |
+| `CnfDataOursSame.cfg` | `OkMeansDelivered` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `CnfDataWrap.cfg` | `OkMeansDelivered` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `CnfRx.cfg` | `Checked` | FAIL | known-answer; the Confirmed data receive section documents the intentional CRC-9 policy |
+| `CnfRxAge.cfg` | `AtMostOnce` | FAIL | known-answer; the Confirmed data receive section documents the bounded 20 s duplicate-history policy |
+| `CnfRxBadSack.cfg` | `ExactSack` | FAIL | known-answer; `BreakSack` is documented in the Confirmed data receive table |
+| `CnfRxEvict.cfg` | `AtMostOnce` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `CnfRxGiveUp.cfg` | `OnePacket` | FAIL | known-answer robustness trace; the Confirmed data receive section documents that C rejects the mixed retry |
+| `EmbRx.cfg` | `OneSuperframe` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `HotspotNetCrossWire.cfg` | `SlotIsolation` | FAIL | known-answer; `CrossWire` is documented in Hotspot network stream |
+| `HotspotNetFull.cfg` | `TimelyTerm` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetHandoff.cfg` | `HandoffClosed` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetIndex.cfg` | `FreshIndex` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetLateTerm.cfg` | `Termination` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetOrder.cfg` | `AirOrder` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSched.cfg` | `TimelyTerm` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSfrExpiry.cfg` | `Termination` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSfrHandoff.cfg` | `HandoffClosed` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSfrIndex.cfg` | `FreshIndex` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSfrLc.cfg` | `WholeEmbedded` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSfrOrder.cfg` | `AirOrder` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSfrStaleTerm.cfg` | `TermOwner` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetSplitTimeout.cfg` | `AirOrder` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetStaleTerm.cfg` | `TermOwner` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotNetStrictAck.cfg` | `ExactlyOneReply` | FAIL | known-answer protocol-policy alternative documented in Hotspot network stream |
+| `HotspotUplinkTrunk.cfg` | `VoiceOrder` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `HotspotUplinkTrunkClose.cfg` | `OneClosePerCall` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
+| `ModemContract.cfg` | `TapComplete` | FAIL | pre-fix model fixed by `fix/dmr-rc-tap-identity` |
+| `PrivacyControl.cfg` | `AllContentCovered` | FAIL | finding “Clear Talker Alias/GPS on privacy channels” |
+| `RadioGlueControl.cfg` | `StunBlocksPending` | FAIL | pre-fix model fixed by `fix/dmr-t3-grant-match` |
+| `RcCeaseControl.cfg` | `HonorsCease` | FAIL | pre-fix model fixed by PR #1559 (`fix/dmr-rc-cease-once`) |
+| `RcCeaseFirst.cfg` | `NoFalseStop` | FAIL | known-answer policy alternative documented in Reverse-channel transmitter interrupt |
+| `StandaloneSfrCollision.cfg` | `EmbeddedOwner` | FAIL | pre-fix model fixed by `fix/dmr-sfr-hang-and-owner` |
+| `StandaloneSfrEcho.cfg` | `DistinctCollisionRepeats` | FAIL | pre-fix model fixed by `fix/dmr-sfr-hang-and-owner` |
+| `StandaloneSfrHang.cfg` | `HangUsesTerm` | FAIL | finding “SFR hang uses Idle instead of Terminator-with-LC” |
+| `SuppSvc.cfg` | `AckAnswersRequest` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `SuppSvcBreak.cfg` | `AckAnswersRequest` | FAIL | known-answer; `Broken` is documented in the Supplementary services table |
+| `SuppSvcEcho.cfg` | `AckAnswersRequest` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `SuppSvcEmergency.cfg` | `EmergencyReports` | FAIL | pre-fix model fixed by PR #1549 (`pr/dmr-emergency`) |
+| `SuppSvcHeard.cfg` | `OneEmergencyAlert` | FAIL | pre-fix model fixed by PR #1549 (`pr/dmr-emergency`) |
+| `SuppSvcReply.cfg` | `EveryReply` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `SuppSvcStall.cfg` | `NoQueuedHang` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
+| `T3AccessBlocked.cfg` | `BlockedBackoff` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessBreak.cfg` | `Eligible` | FAIL | known-answer; `Break` is documented in the Tier III random access table |
+| `T3AccessDeadline.cfg` | `FinishWindow` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessDereg.cfg` | `DeregClearsArea` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessHunt.cfg` | `HuntOnNoAnswer` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessReply.cfg` | `RightResponse` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessRetry.cfg` | `RetryBackoff` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessUdtBreak.cfg` | `UdtAssemblyCoherent` | FAIL | known-answer documented in the Tier III supplementary services table |
+| `T3CallsBreak.cfg` | `PrivateParties` | FAIL | known-answer documented in the Tier III call grants and return table |
+| `T3CallsControl.cfg` | `AccessGrantMatches` | FAIL | pre-fix model fixed by `fix/dmr-t3-grant-match` |
+| `T3CallsSuplBreak.cfg` | `AuthenticatedChanges` | FAIL | known-answer documented in the Tier III supplementary services table |
+| `T3CallsSuplControl.cfg` | `StunBlocksUserTx` | FAIL | pre-fix model fixed by `fix/dmr-t3-grant-match` |
+| `TextMsgControl.cfg` | `OpenIdentity` | FAIL | pre-fix model fixed by PR #1547 (`fix/dmr-inbox-open-identity`) |
+| `TxEmbLcNoLock.cfg` | `NoTornLc` | FAIL | known-answer documented in Issue #898 |
+| `WakeBreak.cfg` | `QualifiedStart` | FAIL | known-answer; `Break` is documented in Repeater wake-up |
+| `WakeBudget.cfg` | `WakeBudget` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `WakeDrop.cfg` | `DropHandled` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `WakeMonitor.cfg` | `QualifiedStart` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+| `WakeTimer.cfg` | `SyncWindow` | FAIL | pre-fix model fixed by PR #1558 (`pr/dmr-access`) |
+
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 
 `DmrFec/Spec.lean` restates tables B.11 to B.18 and clauses B.3.6 to B.3.8. `DmrFec/Props.lean` proves, by evaluation
