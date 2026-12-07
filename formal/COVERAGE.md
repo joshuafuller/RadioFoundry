@@ -316,8 +316,9 @@ of scope.
 
 ## Findings
 
-The test locations are from each finding's red test commit, so they remain stable even when later changes move the
-current file. Every finding has a failing host test.
+The test locations are from each finding's test commit, so they remain stable even when later changes move the
+current file. Every finding has a failing host test. For the three timing findings whose existing branches have one
+combined test-and-fix commit, RED was replayed by applying only that commit's test diff to `origin/main`.
 
 | Finding | Clause or governing rule | Counterexample artifact | Failing host test | Fix branch and commits |
 |---|---|---|---|---|
@@ -338,6 +339,9 @@ current file. Every finding has a failing host test.
 | Clear Talker Alias/GPS on privacy channels | RadioFoundry privacy policy, not ETSI | [`PrivacyControl.cfg`](tla/PrivacyControl.cfg) | `tests/host/dmrCallTest.c:3190,3198` at `e9a053f98` (2 failures before the fix) | `fix/dmr-privacy-no-clear-alias-gps` (PR #1576): test `e9a053f98`, fix `ef151ebf8`; owner policy 2026-12-07: never clear, not configurable |
 | Inbound MS voice burst F uses the modem's chip filler instead of Null | 361-1 7.1.3.0, 7.1.3.2, D.1 | [`CallTxBurstF.cfg`](tla/CallTxBurstF.cfg) | `tests/host/dmrCallTest.c:3137` at `e8dae63ac`; 2 failures in 8,140 checks | `fix/dmr-null-burst-f`: test `e8dae63ac`, fix `3218c0b4e` |
 | Data list ignores the configured transmit timeout | 361-2 6.1 | [`ChanAccessDataTot.cfg`](tla/ChanAccessDataTot.cfg) | `tests/host/dmrCallTest.c:1414-1415` at `c53f5fd75`; 2 failures in 8,138 checks | `fix/dmr-data-tot`: test `c53f5fd75`, fix `580efb3fb` |
+| Repeater wake observation exceeds `T_SyncWu` | 361-1 F.1 | [`WakeTimer.cfg`](tla/WakeTimer.cfg) | `tests/host/dmrCallTest.c:1072` at `66644be62`; test-only replay fails because the second wake has not begun at 360 ms | `fix/dmr-wake-sync-window`: combined test and fix `66644be62` |
+| Repeater-drop terminator follows a partial superframe | 361-1 5.1.2.3; 361-2 5.2 | [`CallTx.cfg`](tla/CallTx.cfg) | `tests/host/dmrCallTest.c:1481` at `ae0f23396`; test-only replay sends 8 voice bursts before the terminator | `fix/dmr-drop-terminator`: combined test and fix `ae0f23396` |
+| Voice transmit timeout overruns through queued or tail bursts | 361-2 6.1 | [`CallTxTotAhead.cfg`](tla/CallTxTotAhead.cfg), [`CallTxTotTail.cfg`](tla/CallTxTotTail.cfg), [`ChanAccessTotPermit.cfg`](tla/ChanAccessTotPermit.cfg), [`ChanAccessTotTail.cfg`](tla/ChanAccessTotTail.cfg) | `tests/host/dmrCallTest.c:717` at `ab08369bc`; test-only replay fails all 4 cases with 6, 6, 18, and 6 extra voice bursts | `fix/dmr-tot-overrun`: combined test and fix `ab08369bc` |
 
 ## Audit corrections to `PLAN.md`
 
@@ -358,13 +362,17 @@ The 2026-12-06 clause audit in `PLAN.md` is no longer a reliable implemented-fea
 
 ## Spec-required behavior missing from implemented features
 
-These are implementation gaps already demonstrated by the existing formal work, not merely missing proofs:
+These are implementation gaps on `origin/main` already demonstrated by the existing formal work, not merely missing
+proofs. A listed local fix remains a gap here until it lands.
 
-1. Repeater wake observation uses 600 ms where 361-1 F.1 caps `T_SyncWu` at 360 ms (`WakeTimer.cfg`).
+1. Repeater wake observation uses 600 ms where 361-1 F.1 caps `T_SyncWu` at 360 ms. `WakeTimer.cfg` and the
+   `fix/dmr-wake-sync-window` test-only RED replay demonstrate the violation; `66644be62` changes the window to 360 ms.
 2. A repeater drop can place a terminator after a partial superframe instead of after burst F, contrary to the
-   361-1 5.1.2.3 and 361-2 5.2 termination sequence (`CallTx.cfg`).
-3. Voice TOT can overrun the 361-2 6.1 bound through queued/tail bursts (`CallTxTotAhead.cfg`,
-   `CallTxTotTail.cfg`, `ChanAccessTot*`).
+   361-1 5.1.2.3 and 361-2 5.2 termination sequence. `CallTx.cfg` and the `fix/dmr-drop-terminator` test-only RED
+   replay demonstrate the violation; `ae0f23396` drains through burst F.
+3. Voice TOT can overrun the 361-2 6.1 bound through queued or tail bursts. `CallTxTotAhead.cfg`,
+   `CallTxTotTail.cfg`, `ChanAccessTotPermit.cfg`, `ChanAccessTotTail.cfg`, and the four-case
+   `fix/dmr-tot-overrun` test-only RED replay demonstrate the violation; `ab08369bc` enforces the on-air bound.
 4. Polite-to-own-color-code access can key over same-color-code packet data, contrary to 361-1 5.2.1.6 and
    5.2.2.2.5-6 (`ChanAccess.cfg`).
 5. The data path ignores the configured `T_TO` during an in-progress list. `ChanAccessDataTot.cfg` and the
