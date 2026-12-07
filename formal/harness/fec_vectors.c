@@ -14,6 +14,7 @@
 #include "dmr/trunk/t3_pdu.h"
 #include "fec/trellis.h"
 #include "hotspot/dmrDataFrame.h"
+#include "dmr/bsOutbound.h"
 
 // The C's constants by the spec's names (DMR_TYPE_*, DMR_LCSS_*, and the sync patterns the code builds bursts with)
 struct named { const char *name; unsigned long long v; };
@@ -334,7 +335,13 @@ int main(void)
 				printf("00\n");
 		} else if (!strcmp(code, "cachil"))
 			printf("%x\n", dmrCachInterleave((uint8_t)(m >> 17), (uint32_t)(m & 0x1FFFF)));
-		else if (!strcmp(code, "crc32")) {
+		else if (!strcmp(code, "bs_idle")) {
+			phex(BS_IDLE_INFO, 12);
+			putchar('\n');
+		} else if (!strcmp(code, "bs_cach")) {
+			uint8_t d = (uint8_t)(m >> 17);
+			printf("%x\n", dmrCachBuild((d >> 3) & 1u, (d >> 2) & 1u, d & 3u, (uint32_t)m & 0x1FFFFu));
+		} else if (!strcmp(code, "crc32")) {
 			uint8_t d[64];
 			int n = hexbytes(in, d);
 			printf("%lx\n", (unsigned long)dmrDataCRC32(d, n));
