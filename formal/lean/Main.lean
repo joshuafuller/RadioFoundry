@@ -414,6 +414,44 @@ def main : IO Unit := do
        (false, udpcHeader 0x2345 12 12 (indexedPort 127) (indexedPort 98)),
        (true, udpcHeader 0x2345 15 15 (indexedPort 95) (indexedPort 127))] do
     IO.println s!"udpc_decode_observe {hexBytes ((if group then 1 else 0) :: udpcBytes h ++ [0xaa])} {hexBytes (observe group h)}"
+  -- Packet block counts, POC and BF, with the optional P_HEAD counted as an additional header.
+  for rate in [7, 8, 10] do
+    let maxLength := if rate == 10 then 596 else 608
+    for length in [1:maxLength + 1] do
+      for additional in [0, 1] do
+        let some l := DataPdu.unconfirmedLayout length rate additional | unreachable!
+        let packetBursts := 1 + additional + l.blocks
+        let confirmedPer := DataPdu.confirmedDataOctets rate
+        let confirmedBlocks := DataPdu.blocksFor length confirmedPer
+        let expected := [DataPdu.blockOctets rate, packetBursts, confirmedPer, confirmedBlocks,
+          packetBursts + 2, packetBursts + 1, packetBursts, l.blocksToFollow, l.padOctets]
+        IO.println s!"pdata_counts {hexBytes (T3Pdu.octets 2 length ++ [rate, additional])} {hexBytes expected}"
+  -- Full IPv4/UDP builders and both reconstruction views. Public builders assign IDs 0, 1 and 2 in this order.
+  let payload := [0xaa, 0xbb, 0xcc]
+  let sourceIp := 0x0c040506
+  for (group, identification) in [(false, 0), (true, 1)] do
+    let destinationIp := if group then 0xe1010203 else 0x0c010203
+    let ttl := if group then 1 else 64
+    let wire := UdpIp.udpIpv4 sourceIp destinationIp identification ttl 50000 161 payload
+    let observed := [1, 1, 1, 17, ttl, 11, 3] ++ T3Pdu.octets 2 50000 ++ T3Pdu.octets 2 161 ++
+      T3Pdu.octets 4 sourceIp ++ T3Pdu.octets 4 destinationIp ++ payload
+    IO.println s!"pdata_full_udp {hexBytes [if group then 1 else 0]} {hexBytes (wire ++ observed)}"
+  let otherPayload := [8, 0, 0, 0]
+  let otherDst := 0x0c010203
+  let otherWire := UdpIp.ipv4Packet sourceIp otherDst 2 64 1 otherPayload
+  let otherObserved := [1, 0, 1, 64, 4] ++ T3Pdu.octets 4 sourceIp ++ T3Pdu.octets 4 otherDst ++ otherPayload
+  IO.println s!"pdata_full_ip 00 {hexBytes (otherWire ++ otherObserved)}"
+  IO.println s!"pdata_compress_policy 00 {hexBytes [0, 1, 1, 0]}"
+  for first in [0, 1] do
+    for ns in List.range 8 do
+      let lc := [0x30, 0, 1, 2, 3, 4, 5, 6, 0x40 + 0x20 * first + ns]
+      let full := lc ++ (rsParity lc).map (· ^^^ 0x99)
+      IO.println s!"pdata_terminator {hexBytes [first, ns]} {hexBytes full}"
+  -- The ETSI part of data privacy is the optional P_HEAD transport, not its proprietary cipher.
+  IO.println s!"pdata_privacy_round 03 {hexBytes [3, 1, 1, 1, 1, 1, 4, 1, 1, 3, 0, 0, 0, 0, 0, 1, 0xaa]}"
+  IO.println s!"pdata_privacy_block 00 00"
+  -- Known C deviation: the spec model rejects this mixed Data Type sequence; current receive completes it.
+  IO.println s!"pdata_mixed_observe 00 {hexBytes [1, 26, 8]}"
   -- Data headers: typed round trips are proved in DataPdu; these vectors exercise the C builders and parser.
   let dataHeader := DataPdu.encode
   for sap in List.range 16 do

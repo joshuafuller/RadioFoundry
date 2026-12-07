@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# TS 102 361-1 packet sizing/P_HEAD transport and TS 102 361-3 IPv4/UDP bearer
+Rate 3/4 block is one octet short	core/dmr/dmrData.c	return 18;	return 17;
+Packet burst count omits the first header	core/dmr/dmrData.c	return 1 + extra + blocks;	return extra + blocks;
+Confirmed block keeps one CRC-9 octet	core/dmr/dmrData.c	return (n > 0) ? (n - 2) : 0;// the serial number and the CRC-9 take two octets	return (n > 0) ? (n - 1) : 0;// mutant
+Group IPv4 TTL is two	core/dmr/dmrData.c	return group ? 1 : (ttl != DMR_IP_TTL_DEFAULT) ? ttl : 64;	return group ? 2 : (ttl != DMR_IP_TTL_DEFAULT) ? ttl : 64;
+IPv4 total length omits one octet	core/dmr/dmrData.c	int total = 20 + length;	int total = 19 + length;
+UDP length omits one octet	core/dmr/dmrData.c	putU16(&ipPacket[24], 8 + length);	putU16(&ipPacket[24], 7 + length);
+IPv4 identification does not advance	core/dmr/dmrData.c	return ipIdentification++;	return ipIdentification;
+Privacy header omitted from BF	core/dmr/dmrData.c	buf[8] = 0x80 | (blocks + extra);// Full message; the privacy header is one of the blocks to follow	buf[8] = 0x80 | blocks;// mutant
+Full UDP source port read from destination	core/dmr/dmrData.c	udp->srcPort = (d[ihl] << 8) | d[ihl + 1];	udp->srcPort = (d[ihl + 2] << 8) | d[ihl + 3];
+Terminator loses first-try flag	core/dmr/dmrDataService.c	lc[8] = 0x40 | (firstTry ? 0x20 : 0x00) | (ns & 0x07);// individual, A, F, S clear, N(S)	lc[8] = 0x40 | (firstTry ? 0x10 : 0x00) | (ns & 0x07);// mutant

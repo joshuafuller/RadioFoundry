@@ -1420,9 +1420,9 @@ formal/mutate.sh formal/mutants/udpc.tsv
 ```
 
 The unmodified C agrees with the Lean vectors. Moving SAID/DAID one bit in the compressor makes `run_fec.sh` report
-`DISAGREE`, and the mutation runner kills the mutant. No in-contract C disagreement was found. The proof stops at the
-compressed header and receive API. It does not prove IP/UDP checksums, packet scheduling, RF behavior, or configured
-manufacturer-specific network and port tables.
+`DISAGREE`, and the mutation runner kills the mutant. No in-contract C disagreement was found. The packet-data
+extension below adds the full IPv4/UDP checksums and receive reconstruction. Configured manufacturer-specific network
+and port tables remain implementation behavior.
 
 ## Data headers and response PDUs
 
@@ -1468,6 +1468,56 @@ The complete gate agrees on 140,996 vectors, 3,393 in this lane. `formal/mutate.
 formal/mutants/datapdu.tsv` killed all seven header build/parser mutants. The checks end at PDU octets and receive
 dispatch. They do not prove BPTC on these particular vectors, RF interoperability, scheduling, privacy cryptography,
 or the already modeled confirmed-data and text-message state machines.
+
+## Packet-data sizing, reconstruction and P_HEAD transport
+
+`DataPdu.lean` now models the TS 102 361-1 §§8.2.2 and 9.3.21–9.3.22 block equations. Native evaluation checks every
+payload length RadioFoundry accepts: 1–608 octets at rate 1/2 and rate 3/4, and 1–596 at rate 1, both with and without
+an additional P_HEAD. For each of the 3,624 layouts, `pdata_counts` compares the C block size, unconfirmed burst count,
+confirmed data size/count, two preamble CBF values, BF and POC. The P_HEAD is included in BF but not the user-data
+block count.
+
+`UdpIp.lean` adds the full 20-octet IPv4 and 8-octet UDP headers, one's-complement checksums, lengths, TTL and CAI
+addresses from TS 102 361-3 §§5.6 and 7.2. Two `pdata_full_udp` rows and one `pdata_full_ip` row compare the complete
+C-built datagram, then feed its bursts through `dmrDataRxBurst`, `dmrDataGetIP` and `dmrDataGetUDP`. The individual
+and group rows check TTL 64 and 1, IPv4 identification 0–2, header/UDP checksums, source/destination ports, payload
+length and reconstructed addresses. `pdata_compress_policy` covers the configured application-port choice.
+
+The optional proprietary header is the ETSI bearer boundary. Part 3 §5.3 says a P_HEAD follows U_HEAD when required;
+it does not define RadioFoundry's algorithm, key or keystream. `pdata_privacy_round` compares P_HEAD placement, BF,
+header fields, receive parsing and the decrypt callback over one complete packet. `pdata_privacy_block` checks the
+product policy which refuses a packet when the selected scheme has no data form. The cipher format remains out of
+ETSI scope. The existing `CnfData`/`CnfRx` control, fixed and known-answer configurations continue to cover confirmed
+send, response, retry, rejection and receive lifecycle; `pdata_terminator` adds 16 exact direct-mode terminator LCs.
+
+| Vector kind | Count | C path |
+|---|---:|---|
+| `pdata_counts` | 3,624 | block sizes/counts, preambles, BF and POC, with/without P_HEAD |
+| `pdata_full_udp`, `pdata_full_ip`, `pdata_compress_policy` | 4 | full headers/checksums, builders and receive reconstruction |
+| `pdata_privacy_round`, `pdata_privacy_block` | 2 | P_HEAD transport, receive/decrypt handoff and block policy |
+| `pdata_terminator` | 16 | confirmed-data direct-mode tail at every N(S) and both F values |
+| `pdata_mixed_observe` | 1 | current-C counterexample below |
+
+### Finding: unconfirmed receive accepts mixed data rates
+
+TS 102 361-3 V1.3.1 §5.3.0, source text line 1064, says: “During the data transmission the FEC coding rate and
+therefore the Data Type of all data blocks shall be the same.” `DataPdu.uniformDataType` accepts a uniform sequence
+and rejects `[7, 8]`. The C receiver stores no first-block Data Type for an unconfirmed packet, so this counterexample
+passes a valid packet CRC over 26 data octets split between a 12-octet rate-1/2 block and an 18-octet rate-3/4 block:
+
+```
+header=0 first=0 last=1 length=26 rates=7,8
+probe_exit=1
+```
+
+[`probes/unconfirmed_mixed_rate.c`](probes/unconfirmed_mixed_rate.c) is the failing scratch host test and contains its
+build command. `pdata_mixed_observe` records the same acceptance through the shared harness. This is a receive-side
+format-rejection defect; it does not show that RadioFoundry transmits mixed rates.
+
+The complete gate agrees on 149,963 vectors, including 3,647 in this extension. `formal/mutate.sh
+formal/mutants/pdata.tsv` kills all ten sizing, IP/UDP, P_HEAD and terminator mutants. These checks stop at PDU octets
+and service state: they do not establish RF interoperability, scheduling, proprietary cipher compatibility or product
+application payload semantics.
 ## DMR modem event contract
 
 [`ModemContract.tla`](tla/ModemContract.tla) models the common `hal_dmr_modem` behavior implemented by the

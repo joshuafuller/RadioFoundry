@@ -40,6 +40,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, then the modem driver contracts.
 | 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
 | 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; combiner output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use (contract note, not a finding) |
+| 25 | Packet-data remaining paths: sizing, P_HEAD, full IP/UDP and rejection | Lean + C + existing TLA+ | 361-1 8.2/9.2; 361-3 5.3-5.7 | `dmrData.c`, `dmrDataService.c` | high | medium | done: 3,647 vectors; mixed unconfirmed data rates are accepted (C confirmed) |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles and data PDUs.
 
@@ -61,9 +62,8 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
 | 361-1 Annex A / 361-2 5.2-5.3 conventional call addressing | yes (`dmr_call`: group/private filter, non-partitioned all call, own-echo suppression; radio monitor routing) | TLA+ control and mutant configs; partitioned addressing is not implemented and is out of scope |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
-| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | typed Lean round trips, C build/parse vectors, CRC values and last-PDU order; Rate 3/4 response block accepted |
+| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | typed Lean round trips, exhaustive BF/POC sizing, C build/parse vectors, CRC values and last-PDU order; Rate 3/4 response and mixed-rate unconfirmed blocks accepted |
 | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 modem handoff | yes (HRC5000/6000 and HRC7000 `hal_dmr_modem` engines) | TLA+ event, slot, queue and engine-agreement contract; one C-confirmed receive-tap hash collision |
-| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |
 | 361-2 5.3 call alert, radio check | yes (dmrDataService) | Lean/C wire vectors plus TLA+ request/reply behavior |
@@ -73,9 +73,9 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |
 | 361-2 6.2 wide area timing | not found | - |
 | 361-2 6.3 RC transmitter interrupt (cease) | yes | yes (TLA+; single-command C finding, fixed in #1559) |
-| 361-3 5.3 unconfirmed data | yes | TLA+ text-message send/receive model with loss, duplicate and reorder known answers |
-| 361-3 5.4 confirmed data | yes | TLA+ sender and receive models with known answers (findings) |
-| 361-3 5.6 UDP/IPv4 header compression | yes | yes (typed Lean round trip and C vectors) |
+| 361-3 5.3 unconfirmed data | yes | TLA+ loss/duplicate/reorder model plus Lean/C sizing, P_HEAD and rejection vectors; mixed-rate acceptance finding |
+| 361-3 5.4 confirmed data | yes | TLA+ sender/receive models with known answers plus exact direct-mode terminator vectors (findings) |
+| 361-3 5.6 UDP/IPv4 header compression | yes | typed compressed-header round trip plus full IPv4/UDP lengths, checksums and receive reconstruction against C |
 | 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | TLA+ Defined Data text path, responses, retries and reassembly |
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
 | 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (random access, call grants/return, power save/voting, supplementary services and UDT ownership; pending access after stun is C confirmed; PDU encoding is covered above) |

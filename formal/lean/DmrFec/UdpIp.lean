@@ -117,4 +117,52 @@ theorem encoded_length (h : Header) :
     cases source <;> cases destination <;>
       simp [Header.encode, Wire.bytes, Port.extended, octets16]
 
+/-! The full IPv4/UDP form and the fields reconstructed from a compressed header (clauses 5.6 and 7.2). -/
+private def octetsNat (n x : Nat) : List Nat :=
+  (List.range n).map fun i => x / 2 ^ (8 * (n - 1 - i)) % 256
+
+private def words16 : List Nat → List Nat
+  | [] => []
+  | [a] => [a * 256]
+  | a :: b :: rest => (a * 256 + b) :: words16 rest
+
+private def add16 (sum word : Nat) : Nat :=
+  let n := sum + word
+  n % 65536 + n / 65536
+
+def internetSum (bytes : List Nat) : Nat :=
+  (words16 bytes).foldl add16 0
+
+def internetChecksum (bytes : List Nat) : Nat :=
+  65535 - internetSum bytes
+
+private def put16 (bytes : List Nat) (index value : Nat) : List Nat :=
+  (bytes.set index (value / 256 % 256)).set (index + 1) (value % 256)
+
+def ipv4Header (source destination identification ttl protocol payloadLength : Nat) : List Nat :=
+  let header := [0x45, 0] ++ octetsNat 2 (20 + payloadLength) ++ octetsNat 2 identification ++
+    [0, 0, ttl, protocol, 0, 0] ++ octetsNat 4 source ++ octetsNat 4 destination
+  put16 header 10 (internetChecksum header)
+
+def udpDatagram (sourceIp destinationIp sourcePort destinationPort : Nat) (payload : List Nat) : List Nat :=
+  let length := 8 + payload.length
+  let raw := octetsNat 2 sourcePort ++ octetsNat 2 destinationPort ++ octetsNat 2 length ++ [0, 0] ++ payload
+  let pseudo := octetsNat 4 sourceIp ++ octetsNat 4 destinationIp ++ [0, 17] ++ octetsNat 2 length
+  let check := internetChecksum (pseudo ++ raw)
+  put16 raw 6 (if check == 0 then 0xffff else check)
+
+def udpIpv4 (sourceIp destinationIp identification ttl sourcePort destinationPort : Nat)
+    (payload : List Nat) : List Nat :=
+  let udp := udpDatagram sourceIp destinationIp sourcePort destinationPort payload
+  ipv4Header sourceIp destinationIp identification ttl 17 udp.length ++ udp
+
+def ipv4Packet (sourceIp destinationIp identification ttl protocol : Nat) (payload : List Nat) : List Nat :=
+  ipv4Header sourceIp destinationIp identification ttl protocol payload.length ++ payload
+
+example : (udpIpv4 0x0c040506 0x0c010203 0 64 50000 161 [0xaa, 0xbb, 0xcc]).length = 31 := by native_decide
+example : internetSum ((udpIpv4 0x0c040506 0x0c010203 0 64 50000 161 [0xaa, 0xbb, 0xcc]).take 20) =
+    0xffff := by native_decide
+example : internetSum (octetsNat 4 0x0c040506 ++ octetsNat 4 0x0c010203 ++ [0, 17, 0, 11] ++
+    (udpIpv4 0x0c040506 0x0c010203 0 64 50000 161 [0xaa, 0xbb, 0xcc]).drop 20) = 0xffff := by native_decide
+
 end DmrFec.UdpIp
