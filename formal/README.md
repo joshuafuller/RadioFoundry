@@ -751,6 +751,63 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir build/formal/tlc-HotspotNetControl -config HotspotNetControl.cfg HotspotNet
 ```
 
+## Hotspot RF uplink
+
+[`HotspotUplink.tla`](tla/HotspotUplink.tla) starts with RF calls and switches only the firmware transducer: the
+split-duplex `hotspotUplinkBurst` path, SFR on this branch, or SFR from `fix/dmr-hotspot-combined`. It covers a clean
+call, a missed C, late entry, a new call before the old terminator, repeated and mismatched terminators, a lost call,
+and voice whose LC never becomes known. The split tracker is independent per slot in the C; one arbitrary slot is
+modeled because the two instances do not share call state.
+
+The invariants use TS 102 361-1 V2.7.1 §§5.1.2.1–5.1.2.3 and 7.1.3.0, TS 102 361-2 V2.5.1
+§§5.2.1.1 and 5.2.2.1, and the host contract in `mmdvm-protocol.md` §§2.8, 2.9 and 3.7. The 300 ms SFR and 500 ms
+split loss timers are RadioFoundry protocol rules (`sfr.md` §2 and `split-duplex.md` §§4.2 and 7), not ETSI timing.
+
+| Invariant | Requirement |
+|---|---|
+| `StreamFraming` | A header precedes voice, and a terminator or DMR_LOST closes one call before another header. |
+| `VoiceOrder` | Voice reaches the host as A–F; silence occupies a missed position; a terminator follows F. |
+| `EmbeddedMatchesCall` | Voice embedded LC belongs to the announced call. Talker alias and GPS rotation are outside this model. |
+| `OneClosePerCall` | Every announced call has exactly one terminator or DMR_LOST, and an unannounced call has neither. |
+| `TimeoutWindow` | A timed DMR_LOST is after the mode's limit and by the next 60 ms poll. |
+
+TLC explored the complete scripted state spaces below. `-continue` was used for the failing trunk configuration so
+all violations were retained, not only the first trace.
+
+| Config | Result | Distinct states |
+|---|---|---:|
+| `HotspotUplinkSplit.cfg` | Pass, current split-duplex receive path | 136 |
+| `HotspotUplinkTrunk.cfg` | Fails `StreamFraming`, `VoiceOrder`, `OneClosePerCall` | 130 |
+| `HotspotUplinkTrunkClose.cfg` | Targeted `OneClosePerCall` failure | 54 |
+| `HotspotUplinkCombined.cfg` | Pass, `fix/dmr-hotspot-combined` behavior | 136 |
+
+The trunk failures were reproduced through the unmodified C with a temporary `hotspotSfrTest.c` probe, then the
+probe was removed. The host saw `H A B D E F T` when RF C was missed and `H F T` on late entry, rather than silence
+fill. A call handoff produced `H1 A H2 A B C D E F T2`, with no close for call 1. A terminator carrying call 2's LC
+after `H1 A B C D E F` went up as `T2`. Voice A/B whose LC never became known produced a lone DMR_LOST after the
+300 ms SFR timeout. Repeated RF terminators produced only one `T1`; `sfrEngineRfBurst` already filters the extras.
+The focused host suite passed 107 checks with the probe present.
+
+The combined branch diff adds the missing silence fill and sequence state, binds output to the tracked call LC,
+closes an announced call before a new header, and suppresses DMR_LOST for an unannounced call. No split-uplink code
+changes in that branch.
+
+Each invariant has a single known-broken configuration. A violation, not a parser or type error, killed every mutant.
+
+| Mutant config | Broken behavior | Invariant rejected | Distinct states |
+|---|---|---|---:|
+| `HotspotUplinkMutantHeader.cfg` | Remove the header | `StreamFraming` | 16 |
+| `HotspotUplinkMutantOrder.cfg` | Remove silence fill | `VoiceOrder` | 15 |
+| `HotspotUplinkMutantEmbedded.cfg` | Use the other call's LC | `EmbeddedMatchesCall` | 17 |
+| `HotspotUplinkMutantClose.cfg` | Emit a second close | `OneClosePerCall` | 18 |
+| `HotspotUplinkMutantTimeout.cfg` | Fire DMR_LOST at 120 ms | `TimeoutWindow` | 16 |
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir ../../build/formal/tlc-HotspotUplinkSplit -config HotspotUplinkSplit.cfg HotspotUplink
+```
+
 ## Tier III control PDUs and UDT CRC
 
 `DmrFec/T3Pdu.lean` models TS 102 361-4 V1.12.1 §7.1.1–7.1.2, the relevant §7.2
