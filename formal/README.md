@@ -675,3 +675,43 @@ cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-HotspotNetControl -config HotspotNetControl.cfg HotspotNet
 ```
+
+## Tier III control PDUs and UDT CRC
+
+`DmrFec/T3Pdu.lean` models TS 102 361-4 V1.12.1 §7.1.1–7.1.2, the relevant §7.2
+information elements, and the opcodes in Annex B. It compares C build output, C
+parsing of Lean-built wire bytes, and C build-to-parse round trips independently.
+
+| Vector kinds | Count | Coverage |
+|---|---:|---|
+| `t3_csbk_build`, `t3_csbk_parse`, `t3_csbk_round` | 1,259 each | Aloha (table 7.19), Ahoy (7.22), all four Ack opcodes (7.23/27, 7.1.1.3.5/7.1.1.4.2), C_RAND (7.25), C_BCAST (7.20), all nine grant opcodes (7.9–7.15, 7.29) |
+| `t3_cdef_build`, `t3_cdef_parse`, `t3_cdef_round`, `t3_cdef_hz` | 451 each, 40 Hz cases | CG_AP, BC_AP and MV_AP (7.16/21/18), type 0 CdefParms (7.103) and Annex C.1.1.4 |
+| `t3_sys_build`, `t3_sys_parse`, `t3_sys_round` | 176, 190, 176 | C/P_SYS_Parms (7.33/34), separate NET and SITE boundaries for every MODEL (6.3.2.2.1.1), rejection of other SLCOs |
+| `t3_crc_append`, `t3_crc_ok` | 136, 408 | Part 1 B.3.8/B.3.12. Checks cover unmasked and CSBK/MBC/data header masks, bit corruption and wrong masks |
+| `t3_udth_build`, `t3_udth_parse`, `t3_udth_round` | 88, 90, 88 | C_UDTHD and C_UDTHU (7.24/28), plus rejection of damaged header CRCs |
+| `t3_udt_pack`, `t3_udt_crc` | 138, 492 | Part 1 §8.2.2.5 and B.3.12. Every payload length from 1–46 octets, zero and nonzero padding, corruption in each block, and an unmasked CRC across data and padding |
+
+The vectors use field boundaries and seeded random values, plus named Ack
+reasons from §7.2.8, registration and de-registration (6.4.4/6.4.6), the 5+2 split
+of Status (table 6.57), and General Site Parameters (7.80/101/102). Random raw
+fields test packing, not the legality of every service or addressing combination.
+CdefParms carries whole MHz plus a 13-bit count of **125 Hz** steps, not 125 kHz.
+Build/parse tests use canonical fractions 0–7999. The Hz conversion also checks
+the raw 13-bit maximum. The checks stop at PDU bytes and the 28-bit Short LC,
+before FEC and without RF. Manufacturer-specific continuations, DGNA header
+variants, and reserved CdefParms types are outside the comparison.
+
+The default gate passed 49,094 vectors, including 7,152 Tier III comparisons.
+Changing P_SYS_Parms SLCO from 3 to 4 in Lean yielded `DISAGREE: 176 vectors`.
+After restoring it, `formal/mutate.sh formal/mutants/t3pdu.tsv` killed all 13
+mutants.
+
+**Finding, opt-in** (`T3_FINDINGS=1 formal/run_fec.sh`). In TS 102 361-4
+§7.1.1.2.4 table 7.28, C_UDTHU octet 0 bit 5 is reserved and must be zero.
+For C_UDTHU (opcode 27), format 4, destination `010203`, source `040506`, one
+block, no pad, and only the shared header's `emergency` input set,
+`t3_udth_build_finding` expects `0004010203040506001b62b5`. C emits
+`2004010203040506001b5bb8`. The bit and the CRC both change. The API documents
+emergency as outbound-only, so this shows a reserved-bit leak if a caller
+supplies that flag on an inbound header. It does not show a bad transmission
+from an in-contract caller.

@@ -244,6 +244,144 @@ def main : IO Unit := do
     let (e, a, o) := gpsRead pdu
     IO.println s!"gps_encode {gpsArgs err lat lon} {hexBytes pdu}"
     IO.println s!"gps_decode {hexBytes pdu} 01{gpsArgs e (gpsCoord 24 gpsLatSpan a) (gpsCoord 25 gpsSpan o)}"
+  -- Tier III vectors carry API values as fixed-width words and PDU bytes as transmitted.
+  let t3words := fun xs => hexBytes (xs.flatMap (T3Pdu.octets 4))
+  let csbkWords := fun (xs : List Nat) => t3words (T3Pdu.uint (xs.take 4) :: xs.drop 4)
+  let mut t3seed := 0x36104
+  let edges := fun (bounds : List (Nat × Nat)) =>
+    let lo := bounds.map Prod.fst
+    let hi := bounds.map Prod.snd
+    lo :: hi :: ((bounds.zipIdx).map fun ((_, v), i) => lo.set i v)
+  let sample := fun seed (bounds : List (Nat × Nat)) => Id.run do
+    let mut state := seed
+    let mut values := []
+    for (lo, hi) in bounds do
+      let (r, s) := randBytes state 3
+      state := s
+      values := values.concat (lo + T3Pdu.uint r % (hi - lo + 1))
+    return (values, state)
+  let emitCsbk := fun op lb xs => do
+    let pdu := T3Pdu.csbk op lb xs
+    let args := csbkWords ([op, lb, 0, 0] ++ xs)
+    let decoded := csbkWords (T3Pdu.readCsbk pdu)
+    IO.println s!"t3_csbk_build {args} {hexBytes pdu}"
+    IO.println s!"t3_csbk_round {args} {decoded}"
+    IO.println s!"t3_csbk_parse {hexBytes pdu} {decoded}"
+  let addr := [(0, 0xFFFFFF), (0, 0xFFFFFF)]
+  for op in [25, 28, 31, 32, 33, 34, 35, 40, 48, 49, 50, 51, 52, 53, 54, 55, 56] do
+    let maxima := match op with
+      | 25 => [1, 1, 7, 1, 1, 24, 3, 15, 1, 15, 65535, 0xFFFFFF]
+      | 28 => [127, 1, 1, 1, 3, 15, 0xFFFFFF, 0xFFFFFF]
+      | 31 => [127, 1, 15, 15, 0xFFFFFF, 0xFFFFFF]
+      | 32 | 33 | 34 | 35 => [127, 255, 0xFFFFFF, 0xFFFFFF]
+      | 40 => [7, 16383, 1, 15, 65535, 0xFFFFFF]
+      | _ => [4095, 1] ++ (if [48, 53, 54].contains op then [] else [1]) ++ [1, 1, 0xFFFFFF, 0xFFFFFF]
+    let bounds := maxima.map (0, ·)
+    for lb in (if op == 40 || op >= 48 then [0, 1] else [1]) do
+      for xs in edges bounds do
+        emitCsbk op lb xs
+      for _ in List.range 32 do
+        let (xs, s) := sample t3seed bounds
+        t3seed := s
+        emitCsbk op lb xs
+  for (op, reasons) in [(32, [T3Pdu.regAccepted, T3Pdu.regDenied, 0x2a, 0x60, 0x63, 0x65, 0xa0, 0xa1, 0xe0]),
+                        (33, [T3Pdu.msAccepted, 0x13, 0x47, 0x48]),
+                        (34, [0x20, 0x60, 0xa1, 0xe0]), (35, [T3Pdu.msAccepted, 0x16])] do
+    for reason in reasons do
+      emitCsbk op 1 [0x35, reason, 0x010203, 0xfffec6]
+  emitCsbk 31 1 (T3Pdu.registration 0 0 0 0 0 0x2345 0x010203)
+  for (targetKind, uab, dst) in [(0, 0, 0xffff), (1, 0, 0x010305), (2, 2, 0xfffed7)] do
+    for opts in [0, 1, 7, 8, 15] do
+      emitCsbk 31 1 (T3Pdu.registration 1 (opts / 8) (opts % 8) targetKind uab dst 0x010203)
+  for status in List.range 128 do
+    let supp := status / 8 % 2
+    emitCsbk 31 1 (T3Pdu.statusRequest (status / 4 % 2) supp status 0 (supp * 3) 0x021983 0x010203)
+  for flag in [0, 1] do
+    for tg in [0, 1] do
+      emitCsbk 40 1 [7, 0, 1, 15, 0x2345, T3Pdu.siteInfo flag tg]
+  for mask in [0, T3Pdu.csbkMask, T3Pdu.mbcMask, T3Pdu.dataMask] do
+    for i in List.range 34 do
+      let (r, s) := randBytes t3seed 10
+      t3seed := s
+      let bytes := if i <= 1 then List.replicate 10 (255 * i) else r
+      let wire := T3Pdu.appendCrc mask bytes
+      let maskHex := hexBytes (T3Pdu.octets 2 mask)
+      IO.println s!"t3_crc_append {maskHex}{hexBytes bytes} {hexBytes wire}"
+      for corrupt in [wire, wire.set (i % 12) (wire[i % 12]! ^^^ (1 <<< (i % 8)))] do
+        IO.println s!"t3_crc_ok {maskHex}{hexBytes corrupt} {if T3Pdu.crcOk mask corrupt then 1 else 0}"
+      IO.println s!"t3_crc_ok {hexBytes (T3Pdu.octets 2 (mask ^^^ 1))}{hexBytes wire} 0"
+  for op in [40, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57] do
+    let bounds := [(0, if op == 40 then 0 else 15), (0, 4095),
+      (0, 1023), (0, 7999), (0, 1023), (0, 7999)]
+    let mut cases := edges bounds ++ [[10 * (if op == 40 then 0 else 1), 0x135, 450, 1, 999, 7999]]
+    for _ in List.range 32 do
+      let (xs, s) := sample t3seed bounds
+      t3seed := s
+      cases := cases.concat xs
+    for xs in cases do
+      let wire := T3Pdu.cdef op xs[0]! xs[1]! xs[2]! xs[3]! xs[4]! xs[5]!
+      let args := t3words [op, xs[0]!, 0, xs[1]!, T3Pdu.hertz xs[2]! xs[3]!, T3Pdu.hertz xs[4]! xs[5]!]
+      let decoded := t3words (T3Pdu.readCdef op wire)
+      IO.println s!"t3_cdef_build {args} {hexBytes wire}"
+      IO.println s!"t3_cdef_round {args} {decoded}"
+      IO.println s!"t3_cdef_parse {hexBytes (op :: wire)} {decoded}"
+  let hzBounds := [(0, 1023), (0, 8191)]
+  let mut hzCases := edges hzBounds ++ [[50, 0], [450, 1], [999, 2], [999, 7999]]
+  for _ in List.range 32 do
+    let (xs, s) := sample t3seed hzBounds
+    t3seed := s
+    hzCases := hzCases.concat xs
+  for xs in hzCases do
+    IO.println s!"t3_cdef_hz {t3words xs} {hex (T3Pdu.hertz xs[0]! xs[1]!)}"
+  for control in [0, 1] do
+    for model in List.range 4 do
+      let siteWidth := T3Pdu.siteWidth model
+      let bounds := [(0, 2^(12 - siteWidth) - 1), (0, 2^siteWidth - 1), (0, 1), (0, 511)]
+      let mut cases := edges bounds
+      for _ in List.range 16 do
+        let (xs, s) := sample t3seed bounds
+        t3seed := s
+        cases := cases.concat xs
+      for xs in cases do
+        let netSite := T3Pdu.netSite model xs[0]! xs[1]!
+        let wire := T3Pdu.sysParms control model netSite xs[2]! xs[3]!
+        let args := t3words [control, model, netSite, xs[2]!, xs[3]!]
+        IO.println s!"t3_sys_build {args} {hex wire}"
+        IO.println s!"t3_sys_round {args} {t3words (T3Pdu.readSysParms wire)}"
+        IO.println s!"t3_sys_parse {hex wire} {t3words (T3Pdu.readSysParms wire)}"
+  for op in (List.range 16).filter (fun op => op != 2 && op != 3) do
+    IO.println s!"t3_sys_parse {hex (op <<< 24)} rejected"
+  for op in [26, 27] do
+    let bounds := [(0, 1), (0, 1), (0, if op == 27 then 0 else 1), (0, 1), (0, 7)] ++
+      addr ++ [(0, 31), (1, 4), (0, 1)]
+    let mut cases := edges bounds
+    for _ in List.range 32 do
+      let (xs, s) := sample t3seed bounds
+      t3seed := s
+      cases := cases.concat xs
+    for xs in cases do
+      let wire := T3Pdu.udtHeader op xs[0]! xs[1]! xs[2]! xs[3]! xs[4]! xs[5]! xs[6]! xs[7]! xs[8]! xs[9]!
+      let args := t3words (op :: xs)
+      let decoded := t3words (T3Pdu.readUdtHeader wire)
+      IO.println s!"t3_udth_build {args} {hexBytes wire}"
+      IO.println s!"t3_udth_round {args} {decoded}"
+      IO.println s!"t3_udth_parse {hexBytes wire} {decoded}"
+    let wire := T3Pdu.udtHeader op 0 0 0 0 4 0x010203 0x040506 0 1 0
+    IO.println s!"t3_udth_parse {hexBytes (wire.set 11 (wire[11]! ^^^ 1))} rejected"
+  -- Table 7.28 reserves this bit even if the shared header's outbound flag is set.
+  IO.println s!"t3_udth_build_finding {t3words [27, 0, 0, 1, 0, 4, 0x010203, 0x040506, 0, 1, 0]} {hexBytes
+    (T3Pdu.udtHeader 27 0 0 1 0 4 0x010203 0x040506 0 1 0)}"
+  for len in List.range' 1 46 do
+    let (r, s) := randBytes t3seed len
+    t3seed := s
+    for (fill, bytes) in [(0, List.replicate len 0), (255, List.replicate len 255), (len * 3, r)] do
+      let (n, pad, wire) := T3Pdu.udtBlocks bytes fill
+      IO.println s!"t3_udt_pack {hexBytes (fill :: bytes)} {hexBytes (n :: pad :: wire)}"
+      for i in List.range n do
+        let p := 12 * i + len % 12
+        let corrupt := wire.set p (wire[p]! ^^^ (1 <<< (len % 8)))
+        IO.println s!"t3_udt_crc {hexBytes corrupt} {if T3Pdu.crcOk 0 corrupt then 1 else 0}"
+      IO.println s!"t3_udt_crc {hexBytes wire} {if T3Pdu.crcOk 0 wire then 1 else 0}"
   for len in [10, 12] do
     for _ in [0:500] do
       let (m, s) := randBytes seed len

@@ -10,6 +10,7 @@
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/dmrData.h"
+#include "dmr/trunk/t3_pdu.h"
 #include "fec/trellis.h"
 #include "hotspot/dmrDataFrame.h"
 
@@ -354,6 +355,174 @@ int main(void)
 				printf("%x", metric);
 		}
 		puts((clean || single) ? exp : "");
+	} else if (!strncmp(code, "t3_", 3)) {
+		if (strstr(code, "_finding") && !getenv("T3_FINDINGS")) {
+			puts("unsupported");
+			continue;
+		}
+		uint32_t a[13] = {0};
+		uint8_t pdu[12] = {0};
+		if (strstr(code, "_build") || strstr(code, "_round") || !strcmp(code, "t3_cdef_hz")) {
+			for (size_t i = 0; i < strlen(in) / 8 && i < sizeof a / sizeof *a; i++) {
+				char word[9] = {0};
+				memcpy(word, in + 8 * i, 8);
+				a[i] = (uint32_t)strtoul(word, NULL, 16);
+			}
+		}
+#define T3_WORDS(...) do { \
+		const uint32_t words[] = {__VA_ARGS__}; \
+		for (size_t i = 0; i < sizeof words / sizeof *words; i++) \
+			printf("%08x", (unsigned)words[i]); \
+		putchar('\n'); \
+	} while (0)
+		if (!strncmp(code, "t3_csbk_", 8)) {
+			t3_csbk_t x = {.op = a[0] >> 24, .lb = (a[0] >> 16) & 255, .pf = (a[0] >> 8) & 255, .fid = a[0]};
+			uint32_t *v = a + 1;
+			if (!strcmp(code, "t3_csbk_parse")) {
+				hexbytes(in, pdu);
+			} else {
+				if (x.op == T3_OP_C_ALOHA)
+					x.u.aloha = (t3_aloha_t){v[0], v[1], v[2], v[3], v[4], v[5], v[6],
+						v[7], v[8], v[9], v[10], v[11]};
+				else if (x.op == T3_OP_C_AHOY)
+					x.u.ahoy = (t3_ahoy_t){v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]};
+				else if (x.op == T3_OP_C_RAND)
+					x.u.rand = (t3_rand_t){v[0], v[1], v[2], v[3], v[4], v[5]};
+				else if (x.op == T3_OP_C_BCAST)
+					x.u.bcast = (t3_bcast_t){v[0], v[1], v[2], v[3], v[4], v[5]};
+				else if (x.op >= T3_OP_C_ACKD && x.op <= T3_OP_P_ACKU)
+					x.u.ack = (t3_ack_t){v[0], v[1], v[2], v[3]};
+				else {
+					bool late = x.op == T3_OP_TV_GRANT || x.op == T3_OP_BTV_GRANT;
+					bool rate = x.op == T3_OP_PD_GRANT || x.op == T3_OP_TD_GRANT ||
+						x.op == T3_OP_PD_GRANT_MI || x.op == T3_OP_TD_GRANT_MI;
+					bool dx = x.op == T3_OP_PV_GRANT_DX || x.op == T3_OP_PD_GRANT_DX;
+					unsigned i = 2 + (late || rate);
+					x.u.grant = (t3_grant_t){.lpcn = v[0], .slot = v[1] + 1,
+						.late_entry = late && v[2], .hi_rate = rate && v[2], .emergency = v[i],
+						.offset = dx || v[i + 1], .dx_calling = dx && v[i + 1],
+						.dst = v[i + 2], .src = v[i + 3]};
+				}
+				if (!t3_csbk_build(&x, x.lb ? T3_CRC_MASK_CSBK : T3_CRC_MASK_MBC_HDR, pdu)) {
+					puts("rejected");
+					continue;
+				}
+				if (!strcmp(code, "t3_csbk_build")) {
+					phex(pdu, sizeof pdu);
+					putchar('\n');
+					continue;
+				}
+			}
+			if (!t3_csbk_parse(pdu, &x)) {
+				puts("rejected");
+				continue;
+			}
+			uint32_t h = (uint32_t)x.op << 24 | (uint32_t)x.lb << 16 | (uint32_t)x.pf << 8 | x.fid;
+			if (x.op == T3_OP_C_ALOHA) {
+				t3_aloha_t q = x.u.aloha;
+				T3_WORDS(h, q.tsccas, q.site_ts_sync, q.version, q.offset, q.active_conn, q.mask, q.service_fn,
+					q.nrand_wait, q.reg, q.backoff, q.syscode, q.ms);
+			} else if (x.op == T3_OP_C_AHOY) {
+				t3_ahoy_t q = x.u.ahoy;
+				T3_WORDS(h, q.options, q.kind_flag, q.als, q.group, q.blocks, q.kind, q.dst, q.src);
+			} else if (x.op == T3_OP_C_RAND) {
+				t3_rand_t q = x.u.rand;
+				T3_WORDS(h, q.options, q.proxy, q.extra, q.kind, q.dst, q.src);
+			} else if (x.op == T3_OP_C_BCAST) {
+				t3_bcast_t q = x.u.bcast;
+				T3_WORDS(h, q.type, q.parms1, q.reg, q.backoff, q.syscode, q.parms2);
+			} else if (x.op >= T3_OP_C_ACKD && x.op <= T3_OP_P_ACKU) {
+				t3_ack_t q = x.u.ack;
+				T3_WORDS(h, q.info, q.reason, q.dst, q.src);
+			} else {
+				t3_grant_t q = x.u.grant;
+				bool late = x.op == T3_OP_TV_GRANT || x.op == T3_OP_BTV_GRANT;
+				bool rate = x.op == T3_OP_PD_GRANT || x.op == T3_OP_TD_GRANT ||
+					x.op == T3_OP_PD_GRANT_MI || x.op == T3_OP_TD_GRANT_MI;
+				bool dx = x.op == T3_OP_PV_GRANT_DX || x.op == T3_OP_PD_GRANT_DX;
+				if ((!late && q.late_entry) || (!rate && q.hi_rate) ||
+				    (dx && !q.offset) || (!dx && q.dx_calling) || q.slot < 1 || q.slot > 2)
+					puts("invalid-grant-fields");
+				else if (late || rate)
+					T3_WORDS(h, q.lpcn, q.slot - 1, late ? q.late_entry : q.hi_rate,
+						q.emergency, q.offset, q.dst, q.src);
+				else
+					T3_WORDS(h, q.lpcn, q.slot - 1, q.emergency,
+						dx ? q.dx_calling : q.offset, q.dst, q.src);
+			}
+		} else if (!strcmp(code, "t3_cdef_hz")) {
+			printf("%x\n", (unsigned)t3_cdef_hz(a[0], a[1]));
+		} else if (!strncmp(code, "t3_cdef_", 8)) {
+			uint8_t op = a[0];
+			t3_cdef_t q = {.cc = a[1], .cdeftype = a[2], .chan = a[3], .tx_hz = a[4], .rx_hz = a[5]};
+			if (!strcmp(code, "t3_cdef_parse")) {
+				uint8_t wire[13];
+				hexbytes(in, wire);
+				op = wire[0];
+				memcpy(pdu, wire + 1, sizeof pdu);
+			} else {
+				t3_cdef_build(&q, op, pdu);
+			}
+			if (!strcmp(code, "t3_cdef_build")) {
+				phex(pdu, sizeof pdu);
+				putchar('\n');
+			} else if (t3_cdef_parse(pdu, op, &q)) {
+				T3_WORDS(op, q.cc, q.cdeftype, q.chan, q.tx_hz, q.rx_hz);
+			} else {
+				puts("rejected");
+			}
+		} else if (!strncmp(code, "t3_sys_", 7)) {
+			t3_sysparms_t q = {a[0], a[1], a[2], a[3], a[4]};
+			uint32_t word = !strcmp(code, "t3_sys_parse") ? (uint32_t)m : t3_sysparms_build(&q);
+			if (!strcmp(code, "t3_sys_build"))
+				printf("%x\n", (unsigned)word);
+			else if (t3_sysparms_parse(word, &q))
+				T3_WORDS(q.control, q.model, q.netsite, q.flag, q.csc);
+			else
+				puts("rejected");
+		} else if (!strncmp(code, "t3_crc_", 7)) {
+			uint8_t wire[14] = {0};
+			hexbytes(in, wire);
+			uint16_t mask = (uint16_t)(wire[0] << 8 | wire[1]);
+			if (!strcmp(code, "t3_crc_append")) {
+				t3_crc_append(wire + 2, mask);
+				phex(wire + 2, 12);
+				putchar('\n');
+			} else {
+				printf("%d\n", t3_crc_ok(wire + 2, mask));
+			}
+		} else if (!strncmp(code, "t3_udth_", 8)) {
+			t3_udt_t q = {.op = a[0], .group = a[1], .a = a[2], .emergency = a[3], .opt = a[4],
+				.format = a[5], .dst = a[6], .src = a[7], .pad = a[8], .blocks = a[9], .sf = a[10]};
+			if (!strcmp(code, "t3_udth_parse"))
+				hexbytes(in, pdu);
+			else
+				t3_udt_build(&q, pdu);
+			if (!strncmp(code, "t3_udth_build", 13)) {
+				phex(pdu, sizeof pdu);
+				putchar('\n');
+			} else if (t3_udt_parse(pdu, &q)) {
+				T3_WORDS(q.op, q.group, q.a, q.emergency, q.opt, q.format, q.dst, q.src, q.pad, q.blocks, q.sf);
+			} else {
+				puts("rejected");
+			}
+		} else if (!strcmp(code, "t3_udt_pack")) {
+			uint8_t bytes[47], blk[T3_UDT_BLOCKS_MAX][T3_UDT_BLOCK], pad = 0;
+			int len = hexbytes(in, bytes) - 1;
+			uint8_t n = t3_udt_pack(bytes + 1, len, bytes[0], blk, &pad);
+			printf("%02x%02x", n, pad);
+			phex((const uint8_t *)&blk, n * T3_UDT_BLOCK);
+			putchar('\n');
+		} else if (!strcmp(code, "t3_udt_crc")) {
+			uint8_t blk[T3_UDT_BLOCKS_MAX][T3_UDT_BLOCK];
+			uint8_t bytes[sizeof blk];
+			int len = hexbytes(in, bytes);
+			memcpy(blk, bytes, len);
+			printf("%d\n", t3_udt_crc_ok(blk, len / T3_UDT_BLOCK));
+		} else {
+			puts("unsupported");
+		}
+#undef T3_WORDS
 	} else
 			printf("unsupported\n");
 	}
