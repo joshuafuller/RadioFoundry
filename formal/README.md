@@ -412,6 +412,33 @@ base-station outbound data header followed by seven rate-1/2 blocks (TS 102 361-
 | `CallRxHandoff.cfg` | Pass, 1,237 distinct states. Headerless source change at a superframe boundary on a continuous downlink. |
 | `CallRxEarly.cfg` | Known-answer failure. Report the LC on B rather than F. With the header lost and only B's fragment received, `LateEntryEvidence` fails. |
 
+### Call admission and digital monitor
+
+The same model now follows `group_listened`, `own_echo`, `rx_accept`, and `rx_recheck`. It distinguishes the selected
+group, an unlisted group, a private call to this MS, and a recent repeater copy sourced by this MS. Digital monitor
+widens group and individual admission, then rechecks a call already identified as `RXC_OTHER`; it does not admit the
+recent own echo. TS 102 361-2 §§5.2.1, 5.2.2 and 5.3.2 supply the group, individual and all-call addressing rules.
+TS 102 361-1 Annex A table A.1 defines all 16 partitioned All talkgroup and All unit IDs from `0xFFFFF0` through
+`0xFFFFFF`.
+
+| Config | TLC result |
+|---|---|
+| `CallRxFilterControl.cfg` | `AddressedPlays` fails in 26 states: current C rejects group destination `0xFFFFF0`. |
+| `CallRxFilterFixed.cfg` | Pass, 56 distinct states. Accept the full Annex A All-ID range for group and individual LC. |
+| `CallRxMonitorControl.cfg` | Pass, 48 distinct states. Widening the filter starts the current unlisted group call. |
+| `CallRxFilterBroken.cfg` | Known-answer failure in 10 states: bypassing admission plays an unlisted group. |
+
+The committed scratch probe [call_all_ids.c](probes/call_all_ids.c) calls the unmodified `rx_accept` path for both
+LC opcodes:
+
+```text
+group_fffff0=0 group_ffffff=1 unit_fffff0=0 unit_ffffff=1
+```
+
+Thus a partitioned all-call addressed to this MS is kept as `RXC_OTHER`, while the unpartitioned default is played.
+The fixed config is a model candidate, not a firmware change. The monitor rule is RadioFoundry policy; ETSI defines
+the addresses but not the UI control that widens reception.
+
 The temporary `dmrCallTest` probes replayed both failures at the modem interface. After the lost terminator and
 header, the stack played three frames of private call `9997031 → 9997041` with `9997030 → TG 91` still shown.
 At Bravo's F it showed the correct private call and stopped playing it. With the data header and seven blocks in
@@ -561,6 +588,7 @@ cite the RadioFoundry spec sections in the model.
 | `ChannelStateMonitor.cfg` | `RxFilters` fails, 9 distinct states: monitor state does not reach the DMR filters. |
 | `ChannelStateTxRetune.cfg` | `TxRfFrozen` fails, 56 distinct states: a CC/TS/mode or source retune is admitted during TX. |
 | `ChannelStateRxRetune.cfg` | `RxRetuneEnds` fails, 56 distinct states: a reception survives a CC/TS/mode or source retune. |
+| `ChannelStateModem.cfg` | Known-answer `ModemRouting` failure after 28 distinct states: monitor leaves the modem locked to the selected CC/TS. |
 
 The control failure is a firmware bug. `RREQ_DMR_TARGET` and `RREQ_DMR_CONTACT` reach `dmr_set_manual` without the
 `busy` guard used by channel, VFO, mode, CC and TS requests. `dmr_call` packs the voice LC once in `tx_start_voice`,
@@ -571,6 +599,11 @@ The probe was removed and no firmware change is included.
 The model covers conventional FM/DMR selection state and a single user TX/RX. It does not cover one-shot/reply
 targets, scan/dual watch, automatic data TX and its pending-timeslot rule, trunking, SFR, privacy, persistence,
 malformed codeplugs, modem timing, or RF interoperability.
+
+The model also follows `dmr_begin`, `dmr_reconfigure`, and `dmr_end` into `dmr_call_start`, `dmr_call_stop`,
+`modem_config`, `modem_apply`, `modem_cc_filter`, and `lock_slot`. A normal repeater channel applies its selected
+color code and slot; digital monitor applies any color code and both slots; leaving DMR stops the call engine.
+`ModemRouting` holds in the control and fixed configs. This is configuration-state proof, not chip or RF evidence.
 
 ```sh
 cd formal/tla
