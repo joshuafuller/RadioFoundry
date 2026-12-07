@@ -119,6 +119,22 @@ static void dibit_frame(const uint8_t dibits[98], uint8_t frame[33])
 	}
 }
 
+static void info_frame(const uint8_t packed[25], uint8_t frame[33])
+{
+	for (int i = 0; i < 196; i++) {
+		int p = i < 98 ? i : i + 68;
+		bit_put(frame, p, bit_at(packed, i));
+	}
+}
+
+static void frame_info(const uint8_t frame[33], uint8_t packed[25])
+{
+	for (int i = 0; i < 196; i++) {
+		int p = i < 98 ? i : i + 68;
+		bit_put(packed, i, bit_at(frame, p));
+	}
+}
+
 static bool decode_both(const uint8_t dibits[98], uint8_t decoded[18], int *metric)
 {
 	uint8_t tribits[48], frame[33] = {0}, recoded[98];
@@ -545,7 +561,32 @@ int main(void)
 			else
 				printf("%x\n", 16 * errors + command);
 		}
-	else if (!strcmp(code, "trellis34_enc") || !strcmp(code, "trellis34_frame")) {
+	else if (!strcmp(code, "data12_frame") || !strcmp(code, "data1_frame")) {
+		dmrBurst_t burst = {0};
+		uint8_t frame[33] = {0}, packed[25] = {0};
+		burst.dataType = !strcmp(code, "data12_frame") ? DMR_TYPE_RATE_1_2 : DMR_TYPE_RATE_1;
+		burst.length = !strcmp(code, "data12_frame") ? 12 : 24;
+		hexbytes(in, burst.payload);
+		if (!dmrDataBurstToFrame(&burst, 0, frame)) {
+			puts("rejected");
+			continue;
+		}
+		frame_info(frame, packed);
+		phex(packed, sizeof packed);
+		putchar('\n');
+	} else if (!strcmp(code, "data12_decode") || !strcmp(code, "data1_decode")) {
+		dmrBurst_t burst = {0};
+		uint8_t packed[25] = {0}, frame[33] = {0};
+		hexbytes(in, packed);
+		info_frame(packed, frame);
+		uint8_t data_type = !strcmp(code, "data12_decode") ? DMR_TYPE_RATE_1_2 : DMR_TYPE_RATE_1;
+		if (!dmrDataFrameToBurst(data_type, frame, &burst)) {
+			puts("rejected");
+			continue;
+		}
+		phex(burst.payload, burst.length);
+		putchar('\n');
+	} else if (!strcmp(code, "trellis34_enc") || !strcmp(code, "trellis34_frame")) {
 		dmrBurst_t burst = {.dataType = DMR_TYPE_RATE_3_4, .length = 18};
 		uint8_t packed[25] = {0};
 		hexbytes(in, burst.payload);
