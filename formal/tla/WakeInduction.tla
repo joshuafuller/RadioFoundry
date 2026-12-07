@@ -12,6 +12,7 @@ Setup ==
   /\ Break \in BOOLEAN
 
 TimerSetup == Setup /\ FixTimer = TRUE /\ FixBudget \in BOOLEAN
+BudgetSetup == Setup /\ FixBudget = TRUE /\ FixTimer \in BOOLEAN
 
 Phases == {"idle", "wake", "listen", "permit", "voice", "data", "drain", "drop-drain", "denied"}
 Marks == {"init", "wake", "permit", "voice-start", "data-start", "held-ptt", "release", "slot", "error",
@@ -28,4 +29,7 @@ ArbitraryState ==
 
 TimerInvariant == Shape /\ SyncWindow
 TimerIndInv == ArbitraryState /\ TimerInvariant
+
+BudgetInvariant == Shape /\ WakeBudget
+BudgetIndInv == ArbitraryState /\ BudgetInvariant
 ====

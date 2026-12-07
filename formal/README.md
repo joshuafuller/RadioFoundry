@@ -19,6 +19,7 @@ its `apalache-mc` launcher. Run the commands below from the repository root.
 | Property | Model scope | Rerun | Mutant rejected |
 |---|---|---|---|
 | `SyncWindow` | `Wake`, all five scenarios, 360 ms fix enabled, arbitrary natural attempt budget | `formal/check_induction.sh SyncWindow` | 600 ms timer leaves a sent wake listening at 360 ms |
+| `WakeBudget` | `Wake`, all five scenarios, entry budget check enabled, arbitrary natural attempt budget per wake cycle | `formal/check_induction.sh WakeBudget` | Off-by-one admits a wake at an already exhausted budget |
 
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 

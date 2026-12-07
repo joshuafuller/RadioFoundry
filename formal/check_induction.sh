@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 target=${1:-}
 case "$target" in
 	SyncWindow) model=WakeInduction setup=TimerSetup stem=Timer ;;
+	WakeBudget) model=WakeInduction setup=BudgetSetup stem=Budget ;;
 	*) echo "unknown induction target: $target" >&2; exit 2 ;;
 esac
 
