@@ -22,10 +22,15 @@ its `apalache-mc` launcher. Run the commands below from the repository root.
 | `WakeBudget` | `Wake`, all five scenarios, entry budget check enabled, arbitrary natural attempt budget per wake cycle | `formal/check_induction.sh WakeBudget` | Off-by-one admits a wake at an already exhausted budget |
 | `TermFollowsBurstF` | `CallTx`, fixed variants, four-burst FIFO lead, arbitrary voice count | `formal/check_induction.sh TermFollowsBurstF` | Removing the voice guard permits an EOT after only headers |
 | `TermOnDrain` | `CallTx`, same scope, at most one EOT per call and exactly one on a normal completed drain | `formal/check_induction.sh TermOnDrain` | A terminator left in the FIFO is transmitted twice |
+| `AckAnswersRequest` | `SuppSvc` outbound CSBK lanes, arbitrary request counts and time horizons, canonical direction and 4.5 s response-lifetime holdoff | `formal/check_induction.sh AckAnswersRequest` | Dropping the destination check credits an ACK addressed to another radio |
 
 `TermFollowsBurstF` strengthens `TermAfterF`. A count divisible by six includes zero, so the fixed model
 requires a real preceding F. The step checks the FIFO's header prefix and A–F ordering, including when
 timeout truncates the FIFO. `termF` is an observer of the previous air burst and does not gate transmission.
+
+The CSBK proof uses the same outbound transitions as `SuppSvc`. The holdoff applies before every new
+request, not just a consecutive repeat. Otherwise A, B, A can reuse a tuple while the first A's answer
+is still in flight. The 4.5 s response lifetime remains a model assumption, not a measured bound.
 
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 
@@ -500,7 +505,7 @@ come from [dmr-data.md §4](../docs/spec/dmr-data.md#4-csbk-signaling) and
 | `SuppSvcReply.cfg` | `EveryReply` fails. Requests 2–4 are addressed to us. With the first reply staged for TX and the second pending, the third is dropped. |
 | `SuppSvcEmergency.cfg` | `EmergencyReports` fails. Alarm attempt 1 fails, attempts 2–3 succeed, and the service posts `EMERGENCY_SENT`. |
 | `SuppSvcHeard.cfg` | `OneEmergencyAlert` fails. A's alarm, B's played emergency call, then A's repeat within 30 s yield three alerts instead of two. |
-| `SuppSvcHoldoff.cfg` | Pass, 46,737 distinct states. Hold off reissuing the same request tuple until the assumed response lifetime has elapsed. |
+| `SuppSvcHoldoff.cfg` | Pass, 21,697 distinct states. Hold off starting a new request until the assumed response lifetime has elapsed. |
 | `SuppSvcStallFixed.cfg` | Pass, 26,953 distinct states. Fail a retry still queued on RX-only after the modeled deadline. |
 | `SuppSvcEchoFixed.cfg` | Pass, 61,945 distinct states. Require the canonical answer direction. Existing peers that reply with the swapped IDs would no longer be accepted. |
 | `SuppSvcReplyFixed.cfg` | Pass, 11 distinct states. Keep two pending replies in addition to the one staged for TX. |

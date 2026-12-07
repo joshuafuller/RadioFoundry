@@ -11,6 +11,7 @@ case "$target" in
 	WakeBudget) model=WakeInduction setup=BudgetSetup stem=Budget ;;
 	TermFollowsBurstF) model=CallTxInduction setup=CallSetup stem=Boundary; mutant_length=2 ;;
 	TermOnDrain) model=CallTxInduction setup=CallSetup stem=Count; mutant_length=2 ;;
+	AckAnswersRequest) model=SuppSvcInduction setup=SignalSetup stem=Signal ;;
 	*) echo "unknown induction target: $target" >&2; exit 2 ;;
 esac
 

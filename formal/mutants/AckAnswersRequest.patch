@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Credit overheard ACKs addressed to a different radio.
+--- SuppSvcSignal.tla
++++ SuppSvcSignal.tla
+@@ -1 +1 @@
+-  /\ \/ r.src = s.peer /\ (r.dst = Us \/ Broken)
++  /\ \/ r.src = s.peer
