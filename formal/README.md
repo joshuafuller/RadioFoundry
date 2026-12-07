@@ -865,6 +865,52 @@ de-registration request went, `reg` stayed `ok` with its area, and stayed so aft
 registrations left the MS `camped`. A status pending when de-registration started, then its `MS_Accepted` ACK,
 ended the de-registration as `done` with `deregistered` set. The retry timing was not probed: at most one frame.
 
+## Tier III call grants and return
+
+`T3Calls.tla` models one MS at complete-CSBK and timer boundaries. It follows `t3_ms.c` `t3_ms_wants_group`,
+`is_allcall`, `is_broadcast`, `wants_grant`, `on_grant`, `follow`, `just_left`, `same_call`, `return_to_tscc`,
+`ps_wake`, `ps_frame`, `ps_may_sleep`, `vote_end` and `t3_ms_end_call`. The scenarios cover a grant during the
+MS's own access, private and emergency grants, broadcast/all-call receive-only behavior, late entry and the call just
+left, a repeated or replacement grant on a payload channel, P_MAINT followed by P_CLEAR, remote disconnect,
+payload timeout, a negotiated power-save wake frame and Vote Now sampling.
+
+The properties use TS 102 361-4 6.6.1.5.1 and 6.6.2.2.1-.2 (the grant progresses the particular requested
+service), 6.6.2.2.7 (applicable private and talkgroup grants), 6.6.2.3.2.4-.9 and D.1.1 (replacement grants,
+disconnect, P_CLEAR, timers and return), 6.6.2.4.1 (late entry), 6.4.7.1-.2.1 (power-save wake frames) and 6.7.1.3
+(no call set-up during VOTE_BLK). Clause 4.6.2.3 makes acceptance of the three All_MS identities manufacturer
+specific; this model enables it. `Fix` only adds destination and service matching for a source-own grant while an
+access is outstanding.
+
+| Config | TLC result |
+|---|---|
+| `T3CallsControl.cfg` | `AccessGrantMatches` fails in two states. A group A request accepts a source-own group B grant, follows B and records the request as granted. |
+| `T3CallsFixed.cfg` | Pass, 40 distinct states. Require a source-own grant during access to match the requested destination and service. |
+| `T3CallsBreak.cfg` | Known answer. Treat another unit's private grant as applicable; `PrivateParties` fails in two states. |
+
+A temporary `t3AccessTest.c` probe built and ran against unmodified C; it was removed after the run. Its finding
+output was:
+
+```text
+PROBE wrong-own-grant: state=follow requested=5278505 followed=5310449 result=granted
+```
+
+The same scratch run checked the apparent queued-maintenance hazard. After one of four P_MAINT bursts, P_CLEAR
+retuned to the TSCC, `tune` cleared the remaining queue, and no later payload burst was emitted, so it is not a
+finding. The power-save model assumes a synchronized Common Slot Counter and the TSCC's required queuing to the
+MS wake frame. The voting model assumes the TSCC obeys its VOTE_BLK quiet period. The model does not cover bit
+errors, authentication, channel-plan lookup failures, modem retune time, call audio or RF interoperability. Its switches
+do not patch firmware.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3CallsControl -config T3CallsControl.cfg T3Calls
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3CallsFixed -config T3CallsFixed.cfg T3Calls
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3CallsBreak -config T3CallsBreak.cfg T3Calls
+```
+
 ## Hotspot network stream
 
 [`HotspotNet.tla`](tla/HotspotNet.tla) follows `mmdvm_frame`, `dmr_data`, and the ACK/NAK dispatch, split
