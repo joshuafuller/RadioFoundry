@@ -2,7 +2,8 @@
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
 \* Conventional MS voice over on one slot. core/dmr/call/dmr_call.c: tx_start_voice (including tx_begin),
-\* tx_fill/tx_put, tx_superframe_lc, tx_ptt_released, tx_tail_hold, tx_poll, tx_terminate, tx_deny, tx_finished.
+\* tx_fill/tx_put, tx_superframe_lc, tx_inflight, tx_ptt_released, tx_tail_hold, tx_poll, tx_terminate, tx_deny,
+\* tx_finished.
 \* The modem drains a FIFO at one burst per 60 ms. Burst A owns the whole PDU selected for its B-E; the
 \* copy/arm handoff is TxEmbLc's scope. No PI, access/wake-up signaling, or receiver-side burst loss here.
 EXTENDS Naturals, Sequences

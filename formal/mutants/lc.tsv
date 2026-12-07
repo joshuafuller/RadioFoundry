@@ -2,6 +2,7 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 lc-pack-dst-octet	core/dmr/call/dmr_lc.c	out[3] = (uint8_t)(lc->dst >> 16);	out[3] = (uint8_t)(lc->dst >> 8);
 lc-unpack-flco-mask	core/dmr/call/dmr_lc.c	lc->flco = in[0] & 0x3F;	lc->flco = in[0] & 0x3E;
+lc-voice-unit-opcode	core/dmr/call/dmr_lc.c	flco == DMR_FLCO_UNIT_VOICE	flco == DMR_FLCO_GROUP_VOICE
 ta-encode-length-shift	core/dmr/call/dmr_lc.c	((len & 0x1F) << 1)	((len & 0x1F) << 2)
 ta-encode-bit-order	core/dmr/call/dmr_lc.c	(c >> (width - 1 - i)) & 1	(c >> i) & 1
 ta-push-block-offset	core/dmr/call/dmr_lc.c	int at = TA_HEADER_BITS + (b - 1) * TA_BLOCK_BITS;	int at = TA_HEADER_BITS + (b - 1) * (TA_BLOCK_BITS - 1);

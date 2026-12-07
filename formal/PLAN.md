@@ -41,8 +41,12 @@ Order now: every item above is done. Coverage of the rest of the implemented DMR
 | 23 | DMR modem driver event contract | TLA+ + C | 361-1 4.5, 5.1, 6.4.2, 7.1.3, 7.3, 9.1-9.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: receive classification, LC freshness, slot/CC/RC tracking, TX FIFO/fill/drain and BS per-slot emission hold in the fixed model and host probes; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
 | 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; combiner output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use (contract note, not a finding) |
 | 25 | Radio DMR glue remaining paths | TLA+ | 361-1 5.1/5.2/8.2/9.2; 361-3 5-6; 361-4 6.3-6.6 | `radio_sm.c` retune, follow, access, data, emergency and timers | high | medium | done: 46 more functions covered; existing pending-access stun finding reproduced at the radio boundary; no new deviation |
+Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): packet data, BS/SFR/slot state, Tier III, hotspot, radio glue and modem engines.
+| 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
+| 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; combiner output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use (contract note, not a finding) |
+| 25 | Conventional call remaining paths: Full-LC class, mixed privacy/late entry, call timers | Lean + C + TLA+ | 361-1 5.1.2, 7.1-7.1.3; 361-2 5.2, 7.1.1-7.2.1 | `dmr_lc.c`, `dmr_call.c` | high | low | done: 256 classifier vectors agree; late-entry pair, PI attach/resume and fade/reply timers hold; known answers fail |
 
-Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles and data PDUs.
+Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): packet data, BS/SFR/slot state, Tier III, hotspot, radio glue and modem engines.
 
 ## What the firmware implements, by clause (audit 2026-12-07)
 
@@ -56,7 +60,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 7.1.3, 9.1 / 361-2 5.1.1 standalone SFR repeat | yes | TLA+ order, fields, late entry, handover, collision, user roles and CWID; two C-confirmed findings |
 | 361-1 5.1 BS timing | yes (`bsOutbound`, `slotEpoch`, split hotspot) | yes (TLA+ alternation, TC/AT alignment, continuous Idle/hang and terminator checks; graceful-stop finding) |
 | 361-1 6.2, 9.3.2, 9.3.6, B.1.1/B.3.8/B.3.12 PI framing | yes (voice privacy, AES, hotspot) | yes for DT 0, BPTC, CRC/mask and EMB PI meaning; proprietary PI bytes, IV/OFB/AMBE contract proved against project docs and FIPS/NIST; all-content policy finding C confirmed |
-| 361-1 7.1 LC structure | yes | yes |
+| 361-1 7.1 LC structure | yes | yes, including exhaustive PF/R/FLCO voice classification |
 | 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | yes (typed Lean round trips and ranges, C vectors, field-width control) |
 | 361-1 7.3 / D.2 idle message | yes (`BS_IDLE_INFO`, `make_idle`) | yes (Lean/C exact-content vector and TLA+ outbound use) |
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
@@ -66,7 +70,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 4.5, 5.1, 6.4.2, 7.1.3, 7.3, 9.1-9.3 modem handoff | yes (HRC5000/6000 and HRC7000 `hal_dmr_modem` and BS engines) | TLA+ receive classification, LC freshness, slot/CC/RC tracking, TX FIFO/fill/drain, BS per-slot/Idle emission and engine agreement; four host probes; one C-confirmed receive-tap hash collision |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
-| 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |
+| 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, two-burst acquisition, privacy attach/resume and product fade/reply timers, with known answers |
 | 361-2 5.3 call alert, radio check | yes (dmrDataService) | Lean/C wire vectors plus TLA+ request/reply behavior |
 | 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | Lean/C wire vectors plus TLA+ alarm result and repeat behavior |
 | 361-2 5.3 remote monitor | not found | - |
