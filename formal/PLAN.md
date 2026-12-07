@@ -36,26 +36,26 @@ diff or TLA+ model with mutants or a known-answer config.
 
 | Spec clause | Implemented | Proved |
 |---|---|---|
-| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | mostly (gap: RC BPTC) |
+| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | partial (BPTC encoder vectors; decoder gaps remain) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
 | 361-1 7.1 LC structure | yes | yes |
-| 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | no |
+| 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | partial (Tier III PDU vectors; supplementary-service behavior) |
 | 361-1 7.3 / D.2 idle message | not found | - |
-| 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | no |
+| 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info only |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
-| 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | no |
-| 361-2 5.2 group and individual voice, late entry | yes | receive: lane running; transmit: #898 handoff only |
-| 361-2 5.3 call alert, radio check | yes (dmrDataService) | no |
-| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | no |
+| 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | partial (Wake model covers activation and qualification behavior) |
+| 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models with known answers; TX late-entry LC rotation is a gap |
+| 361-2 5.3 call alert, radio check | yes (dmrDataService) | TLA+ model and known answers (request/reply behavior) |
+| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | TLA+ model and known answers (alarm result and repeat alert) |
 | 361-2 5.3 remote monitor | not found | - |
 | 361-2 5.4 talker alias, GPS | yes | yes (one finding) |
-| 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | no |
+| 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |
 | 361-2 6.2 wide area timing | not found | - |
 | 361-2 6.3 RC transmitter interrupt (cease) | yes | no |
 | 361-3 5.3 unconfirmed data | yes | no |
-| 361-3 5.4 confirmed data | yes | sender N(S) (finding); receive: lane running |
+| 361-3 5.4 confirmed data | yes | TLA+ sender and receive models with known answers (findings) |
 | 361-3 5.6 UDP/IPv4 header compression | yes | no |
 | 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | no |
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
-| 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | no |
+| 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (T3 random-access model; PDU encoding is covered above) |
