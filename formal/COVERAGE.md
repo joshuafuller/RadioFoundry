@@ -101,7 +101,7 @@ an on-air bit or ETSI state transition.
 
 ### Chip-decoded receive blocks
 
-The HR_C7000 decodes received rate 3/4 and rate 1 data blocks itself; `hrc7000_dmr_rx` copies the chip's 18 or 24
+The HR_C7000 decodes received rate 3/4 and rate 1 data blocks itself; `rx_burst` copies the chip's 18 or 24
 bytes from RX RAM (`drivers/modem/hrc7000/hrc7000_dmr.c`). `TRELLIS` and `HOT-FRAME` prove the CPU decoders, not
 the chip's, so this path is OUT OF SCOPE for the formal models. On 2026-12-07 a DM-36 bench capture showed the chip
 forcing the last tribit of every rate 3/4 block to `111` and corrupting rate 1 blocks, while rate 1/2 was exact.
