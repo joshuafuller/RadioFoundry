@@ -28,7 +28,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 19 | Hotspot RF call to network | TLA+ | 361-1 5.1, 7.1.3; 361-2 5.2 | `hotspotUplink.c`, `sfr.c`, `sfrRunner.c` | high | medium | done: split passes; SFR trunk breaks ordering, call closure and LC ownership; combined passes |
 | 20 | Channel, zone and VFO switching state | TLA+ | 361-1 5.1.4, 7.1.1, 9.3.1; 361-2 5.2.1.1, 7.1.1 | `radio_sm.c`, `dmr_call.c` | high | medium | done: target changes accepted during TX while the on-air LC keeps the old destination (C confirmed) |
 | 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed) |
-| 13 | CSBK and Tier III PDUs | Lean | 361-4 7 | `t3_pdu.c` | medium | high | done: 7,152 vectors agree, 13 mutants killed; reserved bit leaks in C_UDTHU only on out-of-contract input |
+| 13 | CSBK and MBC PDUs, including Tier III | Lean + C + TLA+ | 361-1 7.2/7.4; 361-2 7; 361-4 7 | `dmrData.c`, `dmrDataService.c`, `dmr_lc.c`, `t3_pdu.c` | high | high | done: typed round trips and ranges; 7,551 vectors agree; field-width mutant rejected; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 
 Order now: 9 (receive side), 11, 12, 14, 13. The bit-exact items found no encoder faults; the findings came from the stateful items, so those go first.
@@ -43,15 +43,15 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | yes (Lean/C vectors and decoder contracts, including RC Single Burst BPTC) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
 | 361-1 7.1 LC structure | yes | yes |
-| 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | partial (Tier III PDU vectors; supplementary-service behavior) |
+| 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | yes (typed Lean round trips and ranges, C vectors, field-width control) |
 | 361-1 7.3 / D.2 idle message | not found | - |
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
-| 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | partial (Wake model covers activation and qualification behavior) |
+| 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |
-| 361-2 5.3 call alert, radio check | yes (dmrDataService) | TLA+ model and known answers (request/reply behavior) |
-| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | TLA+ model and known answers (alarm result and repeat alert) |
+| 361-2 5.3 call alert, radio check | yes (dmrDataService) | Lean/C wire vectors plus TLA+ request/reply behavior |
+| 361-2 5.3 emergency | yes (CONFIG_DMR_EMERGENCY) | Lean/C wire vectors plus TLA+ alarm result and repeat behavior |
 | 361-2 5.3 remote monitor | not found | - |
 | 361-2 5.4 talker alias, GPS | yes | yes (one finding) |
 | 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |

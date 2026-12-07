@@ -983,6 +983,45 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-HotspotUplinkSplit -config HotspotUplinkSplit.cfg HotspotUplink
 ```
 
+## CSBK and MBC field proofs
+
+`DmrFec/Csbk.lean` models the common 80-bit CSBK/MBC information field from TS 102 361-1 V2.7.1
+§§7.2/7.4 and the layouts used by Parts 2 and 4. Every field is a `BitVec` at its transmitted width.
+`field_range` proves that every represented value is below that width's bound. `bv_decide` proves encode/decode
+round trips for the common header, radio check, addressed supplementary-service messages, emergency alarm, Tier III
+Aloha, Ahoy and Ack bodies, and the MBC CdefParms continuation. Reserved fields are inserted as zero rather than
+accepted as API inputs.
+
+The Lean executable builds the complete 12-octet wire value, including the masked CRC-CCITT, and compares these
+known answers with the exported C builders:
+
+| Vector kind | Count | C path |
+|---|---:|---|
+| `csbk_radio` | 72 | `dmrDataBuildRadioCheck` then `dmrDataBuildCSBK` (ETSI and FID 0x10 forms) |
+| `csbk_radio_answer` | 70 | `dmrDataBuildCSBKAnswer` for every valid request above |
+| `csbk_call_alert` | 36 | `dmrDataBuildCSBKAnswer` for the call-alert acknowledgement |
+| `csbk_emergency` | 216 | `dmrDataBuildEmergencyAlarm` then `dmrDataBuildCSBK` |
+| `csbk_bs_activation` | 5 | `dmr_csbk_bs_activation` |
+
+The cases include zero and maximum 24-bit addresses, named edge values and 32 seeded address pairs. Answer vectors
+exclude a zero checked-radio ID and equal IDs because the receive API rejects those invalid requests. The call-alert
+request has no standalone C builder; the harness supplies the same ten input octets to the real shared answer builder.
+
+`CsbkFields.tla` is the check of the field-range check. It walks the minimum and maximum of 22 widths used by these
+CSBK/MBC layouts. `CsbkFields.cfg` preserves the real widths and holds in 44 distinct states. The known-answer
+`CsbkFieldsMutant.cfg` shortens the eight-bit Ack reason to seven bits and violates `RoundTrip` at its maximum after
+38 distinct states. `FieldRange` still holds, demonstrating why range alone does not prove lossless packing.
+
+```sh
+cd formal/tla
+java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -config CsbkFields.cfg CsbkFields
+java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -config CsbkFieldsMutant.cfg CsbkFields
+```
+
+Together with the Tier III vectors below, this checks 7,551 CSBK/MBC build, parse, round-trip, and supplementary
+known-answer comparisons. The proof stops at the 12 PDU octets. BPTC/FEC, scheduling, RF behavior, and
+manufacturer-specific supplementary-service bodies are outside it. No in-contract C disagreement was found.
+
 ## Tier III control PDUs and UDT CRC
 
 `DmrFec/T3Pdu.lean` models TS 102 361-4 V1.12.1 §7.1.1–7.1.2, the relevant §7.2
@@ -1008,7 +1047,7 @@ the raw 13-bit maximum. The checks stop at PDU bytes and the 28-bit Short LC,
 before FEC and without RF. Manufacturer-specific continuations, DGNA header
 variants, and reserved CdefParms types are outside the comparison.
 
-The default gate passed 49,094 vectors, including 7,152 Tier III comparisons.
+The current gate passed 137,333 vectors, including 7,152 Tier III comparisons.
 Changing P_SYS_Parms SLCO from 3 to 4 in Lean yielded `DISAGREE: 176 vectors`.
 After restoring it, `formal/mutate.sh formal/mutants/t3pdu.tsv` killed all 13
 mutants.
