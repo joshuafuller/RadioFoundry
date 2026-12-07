@@ -169,6 +169,70 @@ void formalPdataUdpStates(uint8_t out[5])
 #endif
 }
 
+static void formalPdataIpReset(void)
+{
+	formalPdataReset(0x040506, 0, true);
+	memset(&ipx, 0, sizeof(ipx));
+	txChain = true;
+	dmrDataSetUdpCompression(DMR_UDPC_OFF);
+	formalPdataSetIpId(0);
+}
+
+static void formalPdataChainPackets(dmrDataChainPacket_t p[3], uint8_t l4[3][11], const uint8_t delivery[3])
+{
+	for (int i = 0; i < 3; i++) {
+		uint8_t length = (uint8_t)(9 + i);
+
+		memset(l4[i], 0, 11);
+		l4[i][0] = 0xc3; l4[i][1] = 0x50; // UDP 50000 -> 161
+		l4[i][3] = 0xa1;
+		l4[i][5] = length;
+		l4[i][8] = (uint8_t)(0xa1 + 0x11 * i);
+		p[i] = (dmrDataChainPacket_t){
+			.protocol = DMR_IP_PROTO_UDP, .delivery = delivery[i], .l4 = l4[i], .length = length,
+		};
+	}
+}
+
+int formalPdataServiceIpChain(uint8_t out[8])
+{
+	static const uint8_t delivery[3] = {DMR_IPS_UNCONFIRMED, DMR_IPS_UNCONFIRMED, DMR_IPS_UNCONFIRMED};
+	dmrDataChainPacket_t p[3];
+	uint8_t l4[3][11];
+
+	formalPdataIpReset();
+	formalPdataChainPackets(p, l4, delivery);
+	out[0] = (uint8_t)dmrDataServiceSendIPChain(false, 0x010203, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS,
+		DMR_IP_TTL_DEFAULT, p, 3);
+	ipTransmit();
+	out[1] = (uint8_t)txBurstCount;
+	out[2] = txBursts[0].payload[3];
+	out[3] = txBursts[DMR_DATA_TX_PREAMBLES - 1].payload[3];
+	out[4] = 0;
+	dmrDataRxReset();
+	for (int i = 0; i < txBurstCount; i++) {
+		if (dmrDataRxBurst(&txBursts[i]) == DMR_DATA_RX_PACKET) {
+			dmrDataUDP_t udp;
+
+			if (dmrDataGetUDP(&dmrDataRxPacket, &udp) && out[4] < 3)
+				out[5 + out[4]++] = udp.payload[0];
+		}
+	}
+	return 8;
+}
+
+int formalPdataServiceIpChainPolicy(bool enabled, const uint8_t delivery[3])
+{
+	dmrDataChainPacket_t p[3];
+	uint8_t l4[3][11];
+
+	formalPdataIpReset();
+	txChain = enabled;
+	formalPdataChainPackets(p, l4, delivery);
+	return dmrDataServiceSendIPChain(false, 0x010203, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS,
+		DMR_IP_TTL_DEFAULT, p, 3);
+}
+
 int formalPdataEmergencyTx(uint32_t ownId, uint32_t dst, bool group, uint8_t fid, uint8_t tries)
 {
 	formalPdataReset(ownId, 0, true);

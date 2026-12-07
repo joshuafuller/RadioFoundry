@@ -33,10 +33,14 @@ int formalPdataQueueReply(void);
 int formalPdataServiceUdp(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, uint16_t dstPort,
 					  const uint8_t *payload, int length, dmrDataPacket_t *packet, dmrDataUDP_t *udp);
 void formalPdataUdpStates(uint8_t out[5]);
+int formalPdataServiceIpChain(uint8_t out[8]);
+int formalPdataServiceIpChainPolicy(bool enabled, const uint8_t delivery[3]);
 int formalPdataEmergencyTx(uint32_t ownId, uint32_t dst, bool group, uint8_t fid, uint8_t tries);
 int formalPdataEmergencyRx(uint32_t ownId, uint32_t talkGroup, uint32_t target, uint32_t source, bool group,
 					  bool member, uint8_t fid, uint32_t *eventSource);
 void formalPdataSetIpId(uint16_t id);
+int formalAmbeVoiceTxOrder(const uint8_t *ids, int count, uint8_t *out);
+int formalAmbeVoiceRxOrder(const uint8_t *ids, int count, uint8_t *out);
 
 // Keep the production PI builder private: including its translation unit lets this harness call that static function
 // without adding a firmware API solely for a proof.
@@ -397,6 +401,28 @@ int main(void)
 			full_voice(a + 55, a + 49, burst);
 			phex(burst, 33);
 			putchar('\n');
+		} else if (!strcmp(code, "ambe_burst_join")) {
+			uint8_t a[27], frames[3][AMBE_FRAME_BYTES], burst[AMBE_BURST_BYTES];
+			hexbytes(in, a); memcpy(frames, a, sizeof(frames)); ambeBurstJoin(frames, burst);
+			phex(burst, sizeof(burst)); putchar('\n');
+		} else if (!strcmp(code, "ambe_burst_split")) {
+			uint8_t burst[27], frames[3][AMBE_FRAME_BYTES] = {{0}};
+			hexbytes(in, burst); ambeBurstSplit(burst, frames);
+			phex(&frames[0][0], sizeof(frames)); putchar('\n');
+		} else if (!strcmp(code, "ambe_full_join")) {
+			uint8_t a[33], frames[3][AMBE_FRAME_BYTES], burst[AMBE_FULL_BURST_BYTES] = {0};
+			hexbytes(in, a); memcpy(frames, a + 6, sizeof(frames));
+			for (int i = 0; i < 48; i++) bit_put(burst, 108 + i, bit_at(a, i));
+			ambeFullBurstJoin(frames, burst); phex(burst, sizeof(burst)); putchar('\n');
+		} else if (!strcmp(code, "ambe_full_split")) {
+			uint8_t burst[AMBE_FULL_BURST_BYTES], frames[3][AMBE_FRAME_BYTES] = {{0}};
+			hexbytes(in, burst); ambeFullBurstSplit(burst, frames);
+			phex(&frames[0][0], sizeof(frames)); putchar('\n');
+		} else if (!strcmp(code, "ambe_voice_tx_order") || !strcmp(code, "ambe_voice_rx_order")) {
+			uint8_t a[8], out[8] = {0}; int n = hexbytes(in, a);
+			int count = !strcmp(code, "ambe_voice_tx_order") ? formalAmbeVoiceTxOrder(a, n, out) :
+				formalAmbeVoiceRxOrder(a, n, out);
+			phex(out, count); putchar('\n');
 		} else if (!strcmp(code, "privacy_anytone")) {
 			uint8_t a[30];
 			hexbytes(in, a);
@@ -861,6 +887,11 @@ int main(void)
 		phex(udp.payload, udp.length); putchar('\n');
 	} else if (!strcmp(code, "pdata_service_udp_states")) {
 		uint8_t states[5]; formalPdataUdpStates(states); phex(states, 5); putchar('\n');
+	} else if (!strcmp(code, "pdata_service_ip_chain")) {
+		uint8_t observed[8] = {0}; formalPdataServiceIpChain(observed); phex(observed, sizeof(observed)); putchar('\n');
+	} else if (!strcmp(code, "pdata_service_ip_chain_policy")) {
+		uint8_t a[4]; hexbytes(in, a);
+		printf("%02x\n", formalPdataServiceIpChainPolicy(a[0] != 0, a + 1));
 	} else if (!strcmp(code, "pdata_service_emergency_tx")) {
 		uint8_t a[9]; hexbytes(in, a);
 		uint32_t own = (uint32_t)a[0] << 16 | (uint32_t)a[1] << 8 | a[2];
