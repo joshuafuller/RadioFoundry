@@ -390,6 +390,77 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir build/formal/tlc-CnfRxClean -config CnfRxClean.cfg CnfRx
 ```
 
+## Text messages: send, receive and inbox
+
+[`tla/TextMsg.tla`](tla/TextMsg.tla) models a two-block message in each form the conventional data service reads:
+Defined Data (`DD_HEAD`), UDT (`UDT_HEAD`), and TMS carried after an unconfirmed data header. The packet shape and
+reassembly rules come from TS 102 361-1 V2.7.1 §§8.2, 9.2.6 and 9.2.12–9.2.14. Unconfirmed delivery, confirmed
+responses, stop-and-wait retries and short data come from TS 102 361-3 V1.3.1 §§5.3, 5.4 and 6. TMS's application
+ACK and two-try limit come from [dmr-data.md §5.1](../docs/spec/dmr-data.md);
+ETSI short data's response and limit come from §5.2 there. The inbox model follows `inboxStore`, `sms_inbox_*`,
+`ui_svc_msg_*`, and the `message` screen.
+
+| Invariant | Clause or project contract |
+|---|---|
+| `HeaderAndBlocks` | TS 102 361-1 §§8.2, 9.2.6, 9.2.12–9.2.14: the appropriate header precedes the blocks. |
+| `DeliveredWhole` | TS 102 361-1 §8.2.2 and TS 102 361-3 §§5.3, 6.0: only a whole message with its message CRC accepted is delivered. |
+| `AtMostOnce` | TS 102 361-1 §§9.3.23–9.3.24 for confirmed retries; `dmr-data.md` §§3 and 5 for the firmware's text duplicate suppression. |
+| `ResponseAfterWhole` | TS 102 361-3 §§5.4.2.2, 6.4 and `dmr-data.md` §5.1: an ACK follows successful reassembly. |
+| `CreditMatchesMessage` | TS 102 361-3 §§5.4.1.3, 5.4.2.1 and `dmr-data.md` §5.1: the response must match the active peer, message and TMS sequence. |
+| `RetryLimit`, `TimeoutResolved` | TS 102 361-3 §5.4.2.1 and `dmr-data.md` §§5.1–5.2: expiry retries within the configured limit, then fails. |
+| `OpenIdentity`, `ActionTargetsOpen` | [task flows §7](../docs/ux/task-flows.md#7-read-a-new-message): Reply and Delete are actions on the message the user opened. |
+
+The firmware behavior is a separate switch. `StableOpen = FALSE` stores the opened inbox index, as the current UI
+does. `TRUE` is only a candidate rule that keeps the opened identity stable.
+
+| Config | Result |
+|---|---|
+| `TextMsgRadioControl.cfg` | Pass, 270 distinct states. Clean radio path, stock response matching, including a foreign ACK. |
+| `TextMsgLoss.cfg` | Pass, 626 distinct states. Headers, blocks and ACKs may be lost; timeout retries at most twice. |
+| `TextMsgDuplicate.cfg` | Pass, 1,794 distinct states. A duplicate block cannot produce a partial message; an ACK-lost whole retry is stored once. |
+| `TextMsgReorder.cfg` | Pass, 682 distinct states. Arbitrary block order is rejected by the modeled message CRC and can be retried. |
+| `TextMsgControl.cfg` | **Fails `OpenIdentity`, 13 distinct states.** Stock UI: open message 2, then message 3 arrives and index 0 names message 3. |
+| `TextMsgUiFixed.cfg` | Pass, 355 distinct states. Candidate identity-stable UI rule. |
+
+### Check of the check
+
+Each invariant has a known-broken config. A failure is an invariant violation, not a TLC parse or type error.
+
+| Mutant config | Deliberate fault | Rejected by | Distinct states before failure |
+|---|---|---|---:|
+| `TextMsgBrokenFraming.cfg` | Put block 1 before its header. | `HeaderAndBlocks` | 4 |
+| `TextMsgBrokenAssembly.cfg` | Deliver reordered blocks despite the message CRC. | `DeliveredWhole` | 61 |
+| `TextMsgBrokenDuplicate.cfg` | Store a whole retry again after its ACK was lost. | `AtMostOnce` | 421 |
+| `TextMsgBrokenResponse.cfg` | ACK a reordered, incomplete message. | `ResponseAfterWhole` | 61 |
+| `TextMsgBrokenAck.cfg` | Let another peer and sequence's ACK finish this send. | `CreditMatchesMessage` | 11 |
+| `TextMsgBrokenRetry.cfg` | Start a third attempt with a limit of two. | `RetryLimit` | 254 |
+| `TextMsgBrokenTimeout.cfg` | Stay waiting after the response timer expires. | `TimeoutResolved` | 41 |
+| `TextMsgBrokenOpen.cfg` | Resolve an open message by its old newest-first index after an arrival. | `OpenIdentity` | 13 |
+| `TextMsgBrokenAction.cfg` | Reply to or delete the message now at that index. | `ActionTargetsOpen` | 27 |
+
+### Firmware finding
+
+The control failure reproduces at the C UI/service boundary. A temporary `uiFlowTest` probe opened message
+`9991234 / Opened`, injected `9995678 / Newer`, then used the open screen's actions. Reply sent `OK` to `9995678`,
+not `9991234`. Delete removed `Newer` and left `Opened`. The same result occurred on the DM-1701, GD-77,
+MD-9600-with-mic and 240×320 simulator profiles. The probe was removed; there is no core or host-test change in
+this lane.
+
+The cause is the index handoff. `msgs_select` puts the newest-first inbox index in the message frame. `message_index`
+later passes that index to `ui_svc_msg_reply` and `ui_svc_msg_delete`. `inboxStore` makes every new arrival index 0,
+so the frame's old index names a different message. This violates the Reply/Delete-on-the-open-message contract in
+task flows §7. It is a UI defect, not an ETSI conformance fault; the ETSI clauses do not define inbox interaction.
+
+The model is bounded to one two-block payload, two attempts, one foreign ACK and a three-message inbox. It abstracts
+the already checked FEC and CRC values into pass/fail outcomes. It does not prove byte packing, long-message block
+counts, RF timing, queue capacity, IP header compression or interoperability.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir build/formal/tlc-TextMsgRadioControl -config TextMsgRadioControl.cfg TextMsg
+```
+
 ## Channel access
 
 [ChanAccess.tla](tla/ChanAccess.tla) models a conventional mobile station on one selected slot. In
