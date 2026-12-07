@@ -549,6 +549,38 @@ def main : IO Unit := do
     hzCases := hzCases.concat xs
   for xs in hzCases do
     IO.println s!"t3_cdef_hz {t3words xs} {hex (T3Pdu.hertz xs[0]! xs[1]!)}"
+  -- Tier III Annex C channel plans and clauses 6.2-6.4 system/access helpers.
+  for code in List.range 16 do
+    IO.println s!"t3_rest_sep_build {t3words [code]} {hex (T3Rest.sepHz code)}"
+  for xs in [[450000000, 1, 0, 0, 5000000, 1], [450000000, 1, 3, 1, 5000000, 4094],
+             [450000000, 100, 7, 0, 5000000, 99], [0, 1, 0, 0, 0, 1],
+             [1000000, 1, 0, 0, 2000000, 1]] do
+    IO.println s!"t3_rest_fixed_build {t3words xs} {t3words
+      (T3Rest.fixedLookup xs[0]! xs[1]! xs[2]! (xs[3]! != 0) xs[4]! xs[5]!)}"
+  for code in List.range 65536 do
+    if code % 257 == 0 || code < 16 || code >= 65520 then
+      let s := T3Rest.sysSplit code
+      for dmrla in [0, 1, 4, 12] do
+        IO.println s!"t3_rest_syscode_build {t3words [code, dmrla]} {t3words
+          (s ++ [T3Rest.sysJoin s[0]! s[1]! s[2]! s[3]!, T3Rest.sysArea code dmrla,
+                 T3Rest.responseCheck code])}"
+  for xs in [[0, 0, 0], [1, 0x010203, 0x010203], [8, 0x0102aa, 0x0102ba],
+             [11, 0x010203, 0x010203], [14, 0x010203, 0x010203],
+             [24, 0xabcdef, 0xabcdef], [31, 0xabcdef, 0xabcdef], [24, 1, 2]] do
+    IO.println s!"t3_rest_access_build {t3words xs} {t3words
+      [if T3Rest.maskMatch xs[0]! xs[1]! xs[2]! then 1 else 0,
+       T3Rest.nwaitFrames xs[0]!, T3Rest.backoffFrames xs[0]!]}"
+  for xs in [[0, 0, 0, 1, 0, 0, 0], [0xffff, 0, 0, 3, 0, 0, 0],
+             [0x9555, 2, 5, 1, 0x155, 0, 1], [0x9555, 2, 5, 2, 0x155, 0, 1],
+             [0x9555, 1, 5, 1, 0x155, 0, 1]] do
+    IO.println s!"t3_rest_authorize_build {t3words xs} {hex
+      (T3Rest.authorize xs[0]! xs[1]! xs[2]! xs[3]! xs[4]! xs[5]! xs[6]!)}"
+  for (key, challenge, psn) in [
+      (List.range 16, 0x010203, 0),
+      (List.replicate 16 0, 0, 0),
+      (List.replicate 16 255, 0xfffcdf, 0x123456)] do
+    IO.println s!"t3_rest_auth_build {hexBytes (key ++ T3Pdu.octets 3 challenge ++ T3Pdu.octets 3 psn)} {hex
+      (T3Rest.authResponse key challenge psn)}"
   for control in [0, 1] do
     for model in List.range 4 do
       let siteWidth := T3Pdu.siteWidth model

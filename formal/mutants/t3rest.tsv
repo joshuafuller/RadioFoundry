@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+Fixed-plan separation	core/dmr/trunk/t3_plan.c	6250	6251
+Fixed-plan receive side	core/dmr/trunk/t3_plan.c	tx + f->split_hz	tx - f->split_hz
+System NET width	core/dmr/trunk/t3_sys.c	{ 9, 7, 4, 2 }	{ 8, 7, 4, 2 }
+System area direction	core/dmr/trunk/t3_sys.c	s.site >> (sb - dmrla)	s.site << (sb - dmrla)
+Mask uses low bits	core/dmr/trunk/t3_sys.c	(1u << mask) - 1u	0xFFFFFFu << (24u - mask)
+Nwait fourteen	core/dmr/trunk/t3_sys.c	return 15;	return 14;
+Backoff eleven	core/dmr/trunk/t3_sys.c	33, 41	32, 41
+Authentication key index	core/dmr/trunk/t3_sys.c	k[i % (int)sizeof(k)]	k[(i + 1) % (int)sizeof(k)]

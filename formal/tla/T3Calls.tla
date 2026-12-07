@@ -4,7 +4,9 @@
 \* One Tier III MS, abstracted at complete CSBK, UDT and timer events.
 \* t3_ms.c: wants_grant, on_grant, follow, just_left, same_call, return_to_tscc,
 \* ps_wake, ps_frame, ps_may_sleep, vote_end, on_status, on_tscc_auth, on_ahoy,
-\* dgna_done, diverted, t3_ms_wants_group, t3_ms_als_tx and t3_ms_end_call.
+\* dgna_done, diverted, t3_ms_wants_group, t3_ms_set_stunned, t3_ms_set_killed,
+\* t3_ms_status, t3_ms_request_als, t3_ms_als_tx, t3_ms_als_over,
+\* t3_ms_divert, t3_ms_divert_clear and t3_ms_end_call.
 EXTENDS FiniteSets, Naturals
 CONSTANTS Scenarios, Fix, Break
 

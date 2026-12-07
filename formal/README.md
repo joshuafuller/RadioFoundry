@@ -1074,6 +1074,43 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-T3AccessUdtControl -config T3AccessUdtControl.cfg T3Access
 ```
 
+## Tier III remaining core paths
+
+`DmrFec/T3Rest.lean` restates the fixed channel plan in Annex C.1.1, the table 6.5 system-code partition,
+SYS_AREA and Response_Check extraction, the 6.2.1.1.1 low-bit Mask rule, tables 6.2 and 6.3, TSCC authorization
+from 6.3.2.2, and the 6.4.8 RC4 authentication response. It proves all 65,536 system codes split and join exactly
+and checks the complete wait/backoff input domains. `run_fec.sh` compares 1,181 new rows against `t3_plan.c` and
+`t3_sys.c`: fixed-plan edges, 1,144 system-code/area cases, authorization outcomes, Mask and timer edges, and three
+authentication responses. All eight single-expression mutants are rejected.
+
+`T3Remaining.tla` extends the existing Tier III state models at the remaining high-value seams. It follows learned,
+table, fixed and per-slot channel lookup; hunt candidates and mass registration; authorization, Vote Now matching and
+the implementation-selected signal-margin policy; packet-data grant/readiness/linger; UDT polling; and talkgroup-list
+registration invalidation. Its service transitions name the C entry points that refine the already bit-exact Tier III
+PDU layer, so construction wrappers are not modeled a second time.
+
+| Config | TLC result |
+|---|---|
+| `T3RemainingControl.cfg` | Pass, 28 distinct states. Current C behavior across all nine scenarios. |
+| `T3RemainingFixed.cfg` | Pass, 28 distinct states. No new deviation required a changed rule. |
+| `T3RemainingKnownAnswer.cfg` | `VoteOnlyAfterMatch` fails in four states when a vote moves without hearing the announced site. |
+
+The channel-plan proof starts at configured or received plan values; it does not prove codeplug frequency legality or
+RF tuning. Clause 6.7.1.3 permits the MS to choose its comparison algorithm, so the vote proof checks the implemented
+priority/margin rule and the required advertised-site match, not an ETSI signal threshold. The lifecycle model ends at
+complete PDUs and payload-channel events. It does not prove modem retune time, application payload semantics, or RF
+interoperability. No new C deviation was found.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3RemainingControl -config T3RemainingControl.cfg T3Remaining
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3RemainingFixed -config T3RemainingFixed.cfg T3Remaining
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-T3RemainingKnownAnswer -config T3RemainingKnownAnswer.cfg T3Remaining
+```
+
 ## Hotspot network stream
 
 [`HotspotNet.tla`](tla/HotspotNet.tla) follows `mmdvm_frame`, `dmr_data`, and the ACK/NAK dispatch, split

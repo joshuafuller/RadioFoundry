@@ -15,6 +15,8 @@
 #include "dmr/dmrPrivacy.h"
 #include "dmr/ambe/ambeFec.h"
 #include "dmr/trunk/t3_pdu.h"
+#include "dmr/trunk/t3_plan.h"
+#include "dmr/trunk/t3_sys.h"
 #include "fec/trellis.h"
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/bsOutbound.h"
@@ -753,7 +755,34 @@ int main(void)
 			printf("%08x", (unsigned)words[i]); \
 		putchar('\n'); \
 	} while (0)
-		if (!strncmp(code, "t3_csbk_", 8)) {
+		if (!strcmp(code, "t3_rest_sep_build")) {
+			printf("%x\n", (unsigned)t3_sep_hz((uint8_t)a[0]));
+		} else if (!strcmp(code, "t3_rest_fixed_build")) {
+			t3_fixed_plan_t f = {.base_hz = a[0], .first = (uint16_t)a[1], .sep = (uint8_t)a[2],
+				.tx_low = a[3] != 0, .split_hz = a[4]};
+			t3_chan_t c = {0};
+			bool ok = t3_fixed_lookup(&f, (uint16_t)a[5], &c);
+			T3_WORDS(ok, c.lcn, c.cc, c.rx_hz, c.tx_hz);
+		} else if (!strcmp(code, "t3_rest_syscode_build")) {
+			t3_syscode_t s;
+			t3_syscode_split((uint16_t)a[0], &s);
+			T3_WORDS(s.model, s.net, s.site, s.par, t3_syscode_join(&s),
+				t3_sys_area((uint16_t)a[0], (uint8_t)a[1]), t3_response_check((uint16_t)a[0]));
+		} else if (!strcmp(code, "t3_rest_access_build")) {
+			T3_WORDS(t3_mask_match((uint8_t)a[0], a[1], a[2]),
+				t3_nwait_frames((uint8_t)a[0]), t3_backoff_frames((uint8_t)a[0]));
+		} else if (!strcmp(code, "t3_rest_authorize_build")) {
+			uint16_t sites[2] = {(uint16_t)a[4], (uint16_t)a[5]};
+			t3_auth_t auth = {.model = (uint8_t)a[1], .net = (uint16_t)a[2], .category = (uint8_t)a[3],
+				.sites = sites, .nsites = (uint8_t)a[6]};
+			printf("%x\n", t3_authorize(&auth, (uint16_t)a[0]));
+		} else if (!strcmp(code, "t3_rest_auth_build")) {
+			uint8_t bytes[22];
+			hexbytes(in, bytes);
+			uint32_t challenge = (uint32_t)bytes[16] << 16 | (uint32_t)bytes[17] << 8 | bytes[18];
+			uint32_t psn = (uint32_t)bytes[19] << 16 | (uint32_t)bytes[20] << 8 | bytes[21];
+			printf("%x\n", (unsigned)t3_auth_response(bytes, challenge, psn));
+		} else if (!strncmp(code, "t3_csbk_", 8)) {
 			t3_csbk_t x = {.op = a[0] >> 24, .lb = (a[0] >> 16) & 255, .pf = (a[0] >> 8) & 255, .fid = a[0]};
 			uint32_t *v = a + 1;
 			if (!strcmp(code, "t3_csbk_parse")) {
