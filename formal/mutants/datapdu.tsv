@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+Unconfirmed header loses POC MSB	core/dmr/dmrData.c	((padOctets & 0x10) ? 0x10 : 0x00) | (dpf & 0x0F)	(dpf & 0x0F)
+Confirmed N(S) shifted one bit	core/dmr/dmrData.c	((ns & 0x07) << 4) | 0x08	((ns & 0x07) << 3) | 0x08
+Response status low bit flipped	core/dmr/dmrData.c	buf[9] = response;	buf[9] = response ^ 1;
+Defined data format shifted one bit	core/dmr/dmrData.c	(DMR_DD_ISO8859_1 << 2) | 0x01	(DMR_DD_ISO8859_1 << 1) | 0x01
+Proprietary SAP shifted one bit	core/dmr/dmrData.c	buf[0] = (sap << 4) | DMR_DPF_PROPRIETARY;	buf[0] = (sap << 3) | DMR_DPF_PROPRIETARY;
+Parser loses POC MSB	core/dmr/dmrData.c	((h[0] & 0x10) ? 0x10 : 0x00) | (h[1] & 0x0F)	(h[1] & 0x0F)
+Parser reads response from BF octet	core/dmr/dmrData.c	p->response = h[9];	p->response = h[8];

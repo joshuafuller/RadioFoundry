@@ -331,6 +331,52 @@ def main : IO Unit := do
        (false, udpcHeader 0x2345 12 12 (indexedPort 127) (indexedPort 98)),
        (true, udpcHeader 0x2345 15 15 (indexedPort 95) (indexedPort 127))] do
     IO.println s!"udpc_decode_observe {hexBytes ((if group then 1 else 0) :: udpcBytes h ++ [0xaa])} {hexBytes (observe group h)}"
+  -- Data headers: typed round trips are proved in DataPdu; these vectors exercise the C builders and parser.
+  let dataHeader := DataPdu.encode
+  for sap in List.range 16 do
+    for group in [0, 1] do
+      for rate in [7, 8, 10] do
+        let block := if rate == 7 then 12 else if rate == 8 then 18 else 24
+        let pad := block - 5
+        let h := DataPdu.Header.unconfirmed group 0 pad sap 0x010203 0x040506 1 1 0
+        IO.println s!"datah_u_build {hexBytes [sap, group, rate]} {hexBytes (dataHeader h)}"
+    for rate in [7, 8, 10] do
+      let block := if rate == 7 then 10 else if rate == 8 then 16 else 22
+      let pad := block - 5
+      for ns in List.range 8 do
+        for first in [0, 1] do
+          let h := DataPdu.Header.confirmed 0 1 pad sap 0x010203 0x040506 first 1 0 ns 8
+          IO.println s!"datah_c_build {hexBytes [sap, rate, ns, first]} {hexBytes (dataHeader h)}"
+    for (cls, kind) in DataPdu.responseKinds do
+      for status in List.range 8 do
+        let flags := if cls == 2 then 1 else 0
+        let h := DataPdu.Header.response sap 0x010203 0x040506 flags cls kind status
+        IO.println s!"datah_r_build {hexBytes [sap, cls, kind, status, flags]} {hexBytes (dataHeader h)}"
+    for alg in List.range 8 do
+      let h := DataPdu.Header.proprietary sap 0x10 ((16 * alg + 1) * 2^56)
+      IO.println s!"datah_p_build {hexBytes [sap, alg]} {hexBytes (dataHeader h)}"
+  for group in [0, 1] do
+    for ask in [0, 1] do
+      let a := if group == 0 then ask else 0
+      let h := DataPdu.Header.short 13 group a 1 10 0x010203 0x040506 3 0 1 56
+      IO.println s!"datah_dd_build {hexBytes [group, ask]} {hexBytes (dataHeader h)}"
+    let h := DataPdu.Header.udt 26 group 0 0 0 5 0x010203 0x040506 0 1 0
+    IO.println s!"datah_udt_build {hex group} {hexBytes (dataHeader h)}"
+  for rate in [7, 8, 10] do
+    IO.println s!"datah_u_assemble {hex rate} {hexBytes [1, 1, rate, 0xaa]}"
+    IO.println s!"datah_c_assemble {hex rate} {hexBytes [1, 1, rate, 0xaa]}"
+  for h in DataPdu.samples do
+    IO.println s!"datah_parse {hexBytes (dataHeader h)} {hexBytes (DataPdu.observation h)}"
+  let badDpf := T3Pdu.appendCrc T3Pdu.dataMask
+    (T3Pdu.octets 10 (T3Pdu.pack [1, 1, 2, 4, 72] [0, 0, 0, 4, 0]))
+  IO.println s!"datah_bad_dpf {hexBytes badDpf} 03"
+  let badBf := dataHeader (.confirmed 0 1 0 4 0x010203 0x040506 1 65 0 0 8)
+  IO.println s!"datah_bad_bf {hexBytes badBf} 0003"
+  let badPad := dataHeader (.unconfirmed 0 0 31 4 0x010203 0x040506 1 1 0)
+  IO.println s!"datah_bad_pad {hexBytes badPad} 0003"
+  let response34 := dataHeader (.response 4 0x010203 0x040506 1 2 0 0)
+  let response34Block := lastDataBlock (List.replicate 14 0xff) 18 none
+  IO.println s!"datah_bad_response_rate34 {hexBytes (response34 ++ response34Block)} 00010e"
   -- Tier III vectors carry API values as fixed-width words and PDU bytes as transmitted.
   let t3words := fun xs => hexBytes (xs.flatMap (T3Pdu.octets 4))
   let t3CsbkWords := fun (xs : List Nat) => t3words (T3Pdu.uint (xs.take 4) :: xs.drop 4)

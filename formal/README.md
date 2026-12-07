@@ -1211,3 +1211,48 @@ The unmodified C agrees with the Lean vectors. Moving SAID/DAID one bit in the c
 `DISAGREE`, and the mutation runner kills the mutant. No in-contract C disagreement was found. The proof stops at the
 compressed header and receive API. It does not prove IP/UDP checksums, packet scheduling, RF behavior, or configured
 manufacturer-specific network and port tables.
+
+## Data headers and response PDUs
+
+`DmrFec/DataPdu.lean` models TS 102 361-1 V2.7.1 §§8.2.1 and 9.2.1, 9.2.4, 9.2.6, and
+9.2.9–9.2.13. Its typed header has separate constructors for UDT, response, unconfirmed, confirmed, raw and
+defined short data, and the proprietary second header. UDT encoding reuses `T3Pdu.udtHeader`; it is not a second
+model of that layout. Native evaluation proves encode/decode round trips at every implemented DPF and every SAP,
+including all nine class/type rows of table 8.3 at every three-bit status value. The fields include G/I, A, F,
+SARQ, N(S), FSN, POC, BF, bit padding, DD/UDT format, response class/type/status, and both LLIDs.
+
+The C comparison exercises every public builder and feeds every Lean-encoded header through `dmrDataRxBurst`.
+
+| Vector kind | Count | C path |
+|---|---:|---|
+| `datah_u_build`, `datah_c_build` | 96, 768 | Unconfirmed and confirmed builders at rates 1/2, 3/4, and 1; every SAP, N(S), F, and group value used by the API |
+| `datah_u_assemble`, `datah_c_assemble` | 3, 3 | One-block receive assembly at each rate |
+| `datah_r_build` | 1,152 | Response builder; every table 8.3 class/type/status and SAP |
+| `datah_dd_build`, `datah_udt_build`, `datah_p_build` | 4, 2, 128 | Defined short data, UDT location, and privacy/proprietary headers |
+| `datah_parse` | 1,233 | Every typed edge header returned through the receive API |
+| `datah_bad_*` | 4 | Reserved DPF, BF 65, POC 31 with one rate 1/2 block, and Rate 3/4 response data |
+
+The reserved DPF is rejected at its header. A confirmed BF of 65 is accepted at the header and rejected on the
+first block because the receiver supports at most 64 confirmed blocks. POC 31 with only one rate 1/2 block is
+accepted at the header and rejected when the block ends. These are safe parser observations, not ETSI deviations:
+BF and POC use their full seven- and five-bit fields, and the payload determines whether the combination is valid.
+
+**Finding.** Clause 9.2.5 defines C_RDATA as one 96-bit PDU, and §8.2.2.3 requires the response data block's
+Data Type to be the Rate 1/2 continuation. The counterexample is response header
+`01400102030405060180cf25` followed by the valid 144-bit Rate 3/4 block
+`ffffffffffffffffffffffffffff4354ba48`. The unmodified parser reports a complete response packet instead of an
+error:
+
+```
+header=0 block=1 length=14 dataType=8
+probe_exit=1
+```
+
+`formal/probes/response_rate34.c` is the failing scratch host test and contains its build command. This accepts six
+extra response octets and lets the first eight act as selective-retry flags. It does not establish that an in-contract
+radio sends such a block or that the packet changes state without a matching outstanding confirmed transmission.
+
+The complete gate agrees on 140,996 vectors, 3,393 in this lane. `formal/mutate.sh
+formal/mutants/datapdu.tsv` killed all seven header build/parser mutants. The checks end at PDU octets and receive
+dispatch. They do not prove BPTC on these particular vectors, RF interoperability, scheduling, privacy cryptography,
+or the already modeled confirmed-data and text-message state machines.
