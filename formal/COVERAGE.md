@@ -338,6 +338,9 @@ current file. Every finding has a failing host test.
 | Clear Talker Alias/GPS on privacy channels | RadioFoundry privacy policy, not ETSI | [`PrivacyControl.cfg`](tla/PrivacyControl.cfg) | `tests/host/dmrCallTest.c:3190,3198` at `e9a053f98` (2 failures before the fix) | `fix/dmr-privacy-no-clear-alias-gps` (PR #1576): test `e9a053f98`, fix `ef151ebf8`; owner policy 2026-12-07: never clear, not configurable |
 | Inbound MS voice burst F uses the modem's chip filler instead of Null | 361-1 7.1.3.0, 7.1.3.2, D.1 | [`CallTxBurstF.cfg`](tla/CallTxBurstF.cfg) | `tests/host/dmrCallTest.c:3137` at `e8dae63ac`; 2 failures in 8,140 checks | `fix/dmr-null-burst-f`: test `e8dae63ac`, fix `3218c0b4e` |
 | Data list ignores the configured transmit timeout | 361-2 6.1 | [`ChanAccessDataTot.cfg`](tla/ChanAccessDataTot.cfg) | `tests/host/dmrCallTest.c:1414-1415` at `c53f5fd75`; 2 failures in 8,138 checks | `fix/dmr-data-tot`: test `c53f5fd75`, fix `580efb3fb` |
+| Polite-to-own-color-code voice keys over matching packet data | 361-1 5.2.1.6, 5.2.2.2.5-6 | [`ChanAccess.cfg`](tla/ChanAccess.cfg) | `tests/host/dmrCallTest.c:2131` in `959e2645d`; 1 failure against parent `a4b7d594f` with only the test hunk | `fix/dmr-polite-cc-data`: combined test and fix `959e2645d` |
+| Talker Alias completion counts rendered characters instead of code units | 361-2 5.4.3, 7.2.18-7.2.19 | [`ta_push_finding`](lean/Main.lean) | `tests/host/dmrCallTest.c:2815` at `eef96bb9f`; 1 failure in 8,135 checks | `fix/dmr-alias-code-units`: test `eef96bb9f`, fix `3c72cd04b` |
+| GPS Info rejects valid 0°, 0° coordinates for error codes 0-6 | 361-2 7.2.15-7.2.17 | [`gps_decode_finding`](lean/Main.lean) | `tests/host/dmrCallTest.c:3377` at `5ff4379a7`; 7 failures in 8,141 checks | `fix/dmr-gps-zero`: test `5ff4379a7`, fix `23e440fe4` |
 
 ## Audit corrections to `PLAN.md`
 
@@ -366,13 +369,14 @@ These are implementation gaps already demonstrated by the existing formal work, 
 3. Voice TOT can overrun the 361-2 6.1 bound through queued/tail bursts (`CallTxTotAhead.cfg`,
    `CallTxTotTail.cfg`, `ChanAccessTot*`).
 4. Polite-to-own-color-code access can key over same-color-code packet data, contrary to 361-1 5.2.1.6 and
-   5.2.2.2.5-6 (`ChanAccess.cfg`).
+   5.2.2.2.5-6. `ChanAccess.cfg` and the reproduced host test fail; `fix/dmr-polite-cc-data` commit `959e2645d`
+   applies the existing combined test and fix.
 5. The data path ignores the configured `T_TO` during an in-progress list. `ChanAccessDataTot.cfg` and the
    `fix/dmr-data-tot` RED test demonstrate the 361-2 6.1 violation; `580efb3fb` applies the immediate cutoff.
 6. Talker-alias completion counts rendered characters rather than the code units required by 361-2 5.4.3 and
-   7.2.18-7.2.19 (`ta_push_finding`).
+   7.2.18-7.2.19. The `ta_push_finding` RED test is `eef96bb9f`; `3c72cd04b` fixes it.
 7. GPS Info rejects the valid 0°, 0° coordinate for error codes 0-6, contrary to 361-2 7.2.15-7.2.17
-   (`gps_decode_finding`).
+   (`gps_decode_finding`). The RED test is `5ff4379a7`; `23e440fe4` fixes it while retaining the code-7 no-fix policy.
 8. Tier III random access lacks required inhibited backoff, can cut short the last answer window, retains registration
    area after deregistration, can remain camped after unanswered registration, and can credit the wrong response
    (`T3Access*` failing configs; 361-4 6.2.1.1.6-7, 6.3.3.1, 6.4.6).
