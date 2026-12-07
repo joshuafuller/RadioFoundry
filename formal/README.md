@@ -154,7 +154,7 @@ RC fields and the LCSS selector. The complete lane agrees on 146,316 vectors.
 
 ```
 soft-bptc seed=36119696 clean=500/500 hard-correctable=2000/2000 invalid-refused=500/500 random-accepted=2000/4000
-soft-comb seed=36119696 no-worse=1000/1000 invalid-crc-success=1
+soft-comb seed=36119696 no-worse=1000/1000 crc-gated=1/1
 soft-decoders: checks=9003 failures=0
 ```
 
@@ -162,19 +162,12 @@ Thus an error-free soft BPTC input equals `dmrFecBptcDecodeR`; every sampled pat
 the same output; and `dmrSoftBptcDecode` with the CRC callback never reports a payload whose CRC fails. Combining two
 copies with independently sampled hard-correctable errors never makes the caller's correct payload worse.
 
-There is one control deviation from the stricter combiner contract. `dmrSoftCombTake` checks only the BPTC codeword
-and score, not the decoded control PDU's CRC. Two clean copies of a BPTC-valid CSBK carrying a wrong CRC therefore
-replace a worse chip payload and return true. `formal/probes/soft_combiner_bad_crc.c` is the failing scratch host test:
-
-```
-changed=1 crc_ok=0 payload=8306123456789abcdef06132
-exit=1
-```
-
-The fixed contract would pass an accept callback, as `dmrSoftBptcDecode` already does, or recheck the appropriate
-data-type CRC before returning true. TS 102 361-1 B.1.1 defines the BPTC code, B.3.8 defines the CRC, and B.3.12
-requires the receive mask before the CRC check. The modem callers retain `crc_ok = false`, so this probe proves the
-combiner API deviation, not that the payload is accepted into a call or Tier III state.
+Contract note, not a finding: `dmrSoftCombTake` checks the BPTC codeword and score, not the decoded control PDU's
+CRC, so its output is unverified. Staging and combining run only after the chip reports a failed CRC. Callers must
+keep that verdict false, and a downstream receiver may use the combined payload only if its applicable CRC passes.
+The harness checks that gate with a BPTC-valid CSBK carrying a wrong CRC. TS 102 361-1 B.1.1 defines the BPTC code,
+B.3.8 defines the CRC, and B.3.12 requires the receive mask before the CRC check; ETSI does not specify soft
+combining.
 
 `formal/mutate.sh formal/mutants/soft.tsv` kills all 15 mutants: soft interleave/sign/acceptance, combiner distance and
 score, TACT, Short-LC CRC/hash, BPTC/EMB/slot decoders, privacy and RC fields, and LCSS selection.

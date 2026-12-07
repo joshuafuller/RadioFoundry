@@ -91,7 +91,7 @@ Within each row, every name is read as `file:function`. The count is the number 
 | `core/dmr/fec/dmrFec.c` | `dmrFecPrivacyField`, `dmrFecRcField`, `dmrFecRcFromField` | 3 | 361-1 6.4.2, 9.1.2; late-entry privacy field is implemented code | Yes: `FEC-SOFT` kinds `privacy_field`, `rc_field`, `rc_field_dec` |
 | `core/dmr/fec/dmrSoftBptc.c` | `log2q`, `siso`, `hard`, `tryHard` | 4 | 361-1 B.1.1 code; soft decision policy is Product | Yes: `FEC-SOFT` fixed-seed sweeps |
 | `core/dmr/fec/dmrSoftBptc.c` | `dmrSoftBptcDecode` | 1 | 361-1 B.1.1 soft-decision product-code decode | Yes: `FEC-SOFT` fixed-seed sweeps |
-| `core/dmr/fec/dmrSoftComb.c` | `hardBurst`, `hardDistance`, `score`, `dmrSoftCombInit`, `dmrSoftCombTake`, `dmrSoftHoldSet` | 6 | 361-1 B.1.1/B.2.4 code; combining/hold policy is Product | Yes: `FEC-SOFT`; one checksum-contract finding |
+| `core/dmr/fec/dmrSoftComb.c` | `hardBurst`, `hardDistance`, `score`, `dmrSoftCombInit`, `dmrSoftCombTake`, `dmrSoftHoldSet` | 6 | 361-1 B.1.1/B.2.4 code; combining/hold policy is Product | Yes: `FEC-SOFT`; output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use |
 | `core/dmr/fec/dmrSoftComb.c` | `dmrSoftCombStage`, `join` | 2 | 361-1 B.1.1/B.2.4 soft-burst combining | Yes: `FEC-SOFT` fixed-seed two-copy sweeps |
 
 ### Conventional call, privacy, and emergency

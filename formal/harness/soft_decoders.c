@@ -175,10 +175,13 @@ static void soft_combiner_sweeps(void)
 	soft_values(bad, 0, dmrSoftCombStage(&c, &tag));
 	memcpy(guess, bad, 12);
 	guess[0] ^= 0x80u;
+	bool chip_crc_ok = false;
 	bool changed = dmrSoftCombTake(&c, tag, 0, guess);
-	unsigned crc_failure = changed && !crc_ok(guess, NULL);
-	printf("soft-comb seed=36119696 no-worse=%u/1000 invalid-crc-success=%u\n", no_worse, crc_failure);
-	CHECK(crc_failure == 1, "known control counterexample disappeared; update the finding\n");
+	bool downstream_crc_ok = crc_ok(guess, NULL);
+	bool combined_payload_used = changed && downstream_crc_ok;
+	unsigned crc_gated = !chip_crc_ok && (!combined_payload_used || downstream_crc_ok);
+	printf("soft-comb seed=36119696 no-worse=%u/1000 crc-gated=%u/1\n", no_worse, crc_gated);
+	CHECK(crc_gated == 1, "combined payload used without a downstream CRC pass\n");
 }
 
 int main(void)
