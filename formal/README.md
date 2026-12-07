@@ -132,12 +132,12 @@ row or fix branch records the counterexample.
 | `SuppSvcHeard.cfg` | `OneEmergencyAlert` | FAIL | pre-fix model fixed by PR #1549 (`pr/dmr-emergency`) |
 | `SuppSvcReply.cfg` | `EveryReply` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
 | `SuppSvcStall.cfg` | `NoQueuedHang` | FAIL | pre-fix model fixed by PR #1552 (`pr/dmr-data`) |
-| `T3AccessBlocked.cfg` | `BlockedBackoff` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessBlocked.cfg` | `BlockedBackoff` | FAIL | C-confirmed; `fix/dmr-t3-blocked-backoff` `3a844b1d0` |
 | `T3AccessBreak.cfg` | `Eligible` | FAIL | known-answer; `Break` is documented in the Tier III random access table |
-| `T3AccessDeadline.cfg` | `FinishWindow` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
-| `T3AccessDereg.cfg` | `DeregClearsArea` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
-| `T3AccessHunt.cfg` | `HuntOnNoAnswer` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
-| `T3AccessReply.cfg` | `RightResponse` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
+| `T3AccessDeadline.cfg` | `FinishWindow` | FAIL | C-confirmed; `fix/dmr-t3-tc-window` `f239249fb` |
+| `T3AccessDereg.cfg` | `DeregClearsArea` | FAIL | C-confirmed; `fix/dmr-t3-dereg-area` `de0d624a2` |
+| `T3AccessHunt.cfg` | `HuntOnNoAnswer` | FAIL | C-confirmed; `fix/dmr-t3-reg-hunt` `9b70ff926`, `481ebbcf4` |
+| `T3AccessReply.cfg` | `RightResponse` | FAIL | C-confirmed; `fix/dmr-t3-dereg-reply` `1d4d975bd` |
 | `T3AccessRetry.cfg` | `RetryBackoff` | FAIL | pre-fix model fixed by PR #1557 (`pr/dmr-t3`) |
 | `T3AccessUdtBreak.cfg` | `UdtAssemblyCoherent` | FAIL | known-answer documented in the Tier III supplementary services table |
 | `T3CallsBreak.cfg` | `PrivateParties` | FAIL | known-answer documented in the Tier III call grants and return table |
@@ -1110,11 +1110,11 @@ answers it).
 
 | Config | TLC result |
 |---|---|
-| `T3AccessBlocked.cfg` | `BlockedBackoff` fails. Barred by Mask, the MS keeps its slot and sends on the first permitted one. |
-| `T3AccessDeadline.cfg` | `FinishWindow` fails. TRand_TC abandons the access inside the last try's answer window. |
-| `T3AccessDereg.cfg` | `DeregClearsArea` fails. The registration area survives the de-registration request. |
-| `T3AccessHunt.cfg` | `HuntOnNoAnswer` fails. After NRand_NR unanswered registrations the MS stays camped. |
-| `T3AccessReply.cfg` | `RightResponse` fails. A late ACK to a cancelled status completes the de-registration. |
+| `T3AccessBlocked.cfg` | `BlockedBackoff` fails after 3 distinct states. Barred by Mask, the MS keeps its slot and sends on the first permitted one. |
+| `T3AccessDeadline.cfg` | `FinishWindow` fails after 170 distinct states. TRand_TC abandons the access inside the last try's answer window. |
+| `T3AccessDereg.cfg` | `DeregClearsArea` fails after 7 distinct states. The registration area survives the de-registration request. |
+| `T3AccessHunt.cfg` | `HuntOnNoAnswer` fails after 284 distinct states. After NRand_NR unanswered registrations the MS stays camped. |
+| `T3AccessReply.cfg` | `RightResponse` fails after 8 distinct states. A late ACK to a cancelled status completes the de-registration. |
 | `T3AccessRetry.cfg` | `RetryBackoff` fails. The retry lands one frame later than 1..Backoff after the window. |
 | `T3AccessBlockedFixed.cfg` | Pass, 525 distinct states. Draw a backoff when inhibited. |
 | `T3AccessDeadlineFixed.cfg` | Pass, 179 distinct states. Let the last window run out. |
@@ -1125,12 +1125,11 @@ answers it).
 | `T3AccessControl.cfg` | Pass, 21 distinct states. Registration with authentication, C_MOVE, WACK then accept. |
 | `T3AccessBreak.cfg` | Known answer. Send regardless of permission; `Eligible` fails. |
 
-Temporary `t3AccessTest` probes ran the unmodified C. Mask-barred then unbarred, 30 of 30 seeds sent in the
-first slot after the unbarring Aloha. A call request sent 9,900 ms into the access was abandoned as `timeout` at
-10,020 ms, two frames into its seven-frame window, and an ACK in that window was ignored. After the
-de-registration request went, `reg` stayed `ok` with its area, and stayed so after no answer. Six unanswered
-registrations left the MS `camped`. A status pending when de-registration started, then its `MS_Accepted` ACK,
-ended the de-registration as `done` with `deregistered` set. The retry timing was not probed: at most one frame.
+The committed `t3AccessTest` regressions were rerun against `origin/main` C. They failed separately: inhibited
+access 4 times, the last answer window 5, de-registration area handling 3, registration hunting 2, and response
+matching 1. At each fix branch tip, a forced rebuild of `run-t3access` passed: 10,326, 9,044, 8,729, 8,326, and
+8,684 checks respectively. The existing test and fix share a commit on four branches; `fix/dmr-t3-reg-hunt` has
+`9b70ff926` plus the TRand_TC follow-up `481ebbcf4`. The retry timing was not probed here: at most one frame.
 
 ## Tier III call grants and return
 

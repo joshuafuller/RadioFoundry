@@ -316,13 +316,19 @@ of scope.
 
 ## Findings
 
-The test locations are from each finding's red test commit, so they remain stable even when later changes move the
-current file. Every finding has a failing host test.
+The test locations are from each finding's test-bearing commit, so they remain stable even when later changes move
+the current file. Every finding has a failing host test. For an existing commit that contains both test and fix, RED
+was reproduced with that test against the commit's `origin/main` C.
 
 | Finding | Clause or governing rule | Counterexample artifact | Failing host test | Fix branch and commits |
 |---|---|---|---|---|
 | Tier III grant match | 361-4 6.6.1.5.1, 6.6.2.2.x | [`T3CallsControl.cfg`](tla/T3CallsControl.cfg) | `tests/host/t3AccessTest.c:779` at `fc7c8dfc4`; 1 failure in 8,690 checks | `fix/dmr-t3-grant-match`: test `fc7c8dfc4`, fix `2a165b617` |
 | Tier III stun blocks pending user TX | 361-4 6.4.9.0 | [`T3CallsSuplControl.cfg`](tla/T3CallsSuplControl.cfg), [`RadioGlueControl.cfg`](tla/RadioGlueControl.cfg), [`t3_stun_pending_access.c`](probes/t3_stun_pending_access.c) | `tests/host/t3AccessTest.c:1325,1327` at `a898300ea` | `fix/dmr-t3-grant-match`: test `a898300ea`, fix `aa4a10ba8` |
+| Tier III inhibited access skips random backoff | 361-4 6.2.1.1.6 | [`T3AccessBlocked.cfg`](tla/T3AccessBlocked.cfg) | `tests/host/t3AccessTest.c:728` at `3a844b1d0`; 4 failures against the parent C | `fix/dmr-t3-blocked-backoff`: test and fix `3a844b1d0` |
+| Tier III TRand_TC cuts short the last answer window | 361-4 6.2.1.1.7(b) | [`T3AccessDeadline.cfg`](tla/T3AccessDeadline.cfg) | `tests/host/t3AccessTest.c:489,496` at `f239249fb`; 5 failures against the parent C | `fix/dmr-t3-tc-window`: test and fix `f239249fb` |
+| Tier III de-registration retains SYS_AREA | 361-4 6.4.6 | [`T3AccessDereg.cfg`](tla/T3AccessDereg.cfg) | `tests/host/t3AccessTest.c:1032,1056,1062` at `de0d624a2`; 3 failures against the parent C | `fix/dmr-t3-dereg-area`: test and fix `de0d624a2` |
+| Tier III unanswered registration remains camped | 361-4 6.3.3.1(h) | [`T3AccessHunt.cfg`](tla/T3AccessHunt.cfg) | `tests/host/t3AccessTest.c:460` at `9b70ff926` and `:483` at `481ebbcf4`; 2 failures against `origin/main` C | `fix/dmr-t3-reg-hunt`: test and fix `9b70ff926`, timeout follow-up `481ebbcf4` |
+| Tier III de-registration credits an unrelated response | 361-4 6.4.6 | [`T3AccessReply.cfg`](tla/T3AccessReply.cfg) | `tests/host/t3AccessTest.c:1035` at `1d4d975bd`; 1 failure against the parent C | `fix/dmr-t3-dereg-reply`: test and fix `1d4d975bd` |
 | SFR embedded LC owner | 361-1 7.1.3.0; 361-2 5.1.1.2 | [`StandaloneSfrCollision.cfg`](tla/StandaloneSfrCollision.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | `tests/host/sfrTest.c:264` at `063882e2a` (`testEngineEmbeddedOwner`) | `fix/dmr-sfr-hang-and-owner`: test `063882e2a`, fix `f05834e84` |
 | SFR hang uses Idle instead of Terminator-with-LC | 361-2 5.1.1.3; 361-1 G.2.2 | [`StandaloneSfrHang.cfg`](tla/StandaloneSfrHang.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | `tests/host/hotspotSfrTest.c:434` at `971317b90` (fails before the fix) | `fix/dmr-sfr-hang-terminator` (PR #1577): test `971317b90`, fix `3d8741187`; owner chose the ETSI behavior 2026-12-07 |
 | Data response at Rate 3/4 accepted | 361-1 8.2.2.3, 9.2.5 | [`response_rate34.c`](probes/response_rate34.c), `DATA-PDU` bad-response vector | `tests/host/dmrDataTest.c:560` at `b5ca0a68f` | `fix/dmr-response-rate`: test `b5ca0a68f`, fix `8b8aacfba` |
@@ -373,6 +379,13 @@ These are implementation gaps already demonstrated by the existing formal work, 
    7.2.18-7.2.19 (`ta_push_finding`).
 7. GPS Info rejects the valid 0°, 0° coordinate for error codes 0-6, contrary to 361-2 7.2.15-7.2.17
    (`gps_decode_finding`).
-8. Tier III random access lacks required inhibited backoff, can cut short the last answer window, retains registration
-   area after deregistration, can remain camped after unanswered registration, and can credit the wrong response
-   (`T3Access*` failing configs; 361-4 6.2.1.1.6-7, 6.3.3.1, 6.4.6).
+8. Tier III access skips the required random backoff after Mask, Service Function, or AT inhibition
+   (`T3AccessBlocked.cfg`; 361-4 6.2.1.1.6; `fix/dmr-t3-blocked-backoff` `3a844b1d0`).
+9. Tier III TRand_TC can cut short the last NWait + 1 answer window (`T3AccessDeadline.cfg`;
+   361-4 6.2.1.1.7(b); `fix/dmr-t3-tc-window` `f239249fb`).
+10. Tier III de-registration retains the current SYS_AREA after sending the request (`T3AccessDereg.cfg`;
+    361-4 6.4.6; `fix/dmr-t3-dereg-area` `de0d624a2`).
+11. Tier III remains camped after NRand_NR unanswered registration attempts or TRand_TC expiry
+    (`T3AccessHunt.cfg`; 361-4 6.3.3.1(h); `fix/dmr-t3-reg-hunt` `9b70ff926`, `481ebbcf4`).
+12. Tier III de-registration can credit a late response to the canceled service instead of requiring
+    C_ACKD Reg_Accepted from REGI (`T3AccessReply.cfg`; 361-4 6.4.6; `fix/dmr-t3-dereg-reply` `1d4d975bd`).
