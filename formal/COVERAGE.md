@@ -104,8 +104,9 @@ an on-air bit or ETSI state transition.
 The HR_C7000 decodes received rate 3/4 and rate 1 data blocks itself; `rx_burst` copies the chip's 18 or 24
 bytes from RX RAM (`drivers/modem/hrc7000/hrc7000_dmr.c`). `TRELLIS` and `HOT-FRAME` prove the CPU decoders, not
 the chip's, so this path is OUT OF SCOPE for the formal models. On 2026-12-07 a DM-36 bench capture showed the RX RAM
-copy ending every rate 3/4 block with the tribit `111` and rate 1 blocks corrupted, while rate 1/2 was exact; whether
-the chip decoder or the read timing causes the rate 1 damage is still being checked.
+copy ending every rate 3/4 block with the tribit `111` and rate 1 blocks corrupted, while rate 1/2 was exact; a later raw-bit
+capture shows the same errors in the received air bits, so the transmitter (not the chip decoder) may be at fault;
+still being checked.
 Bead rf-cmh.40 tracks the fix (decode those rates on the CPU with the proved decoders); its failing host test is
 recorded in Findings when it lands.
 
