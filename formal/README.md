@@ -682,27 +682,33 @@ followed by its voice-channel-user Terminator with LC. TS 102 361-1 V2.7.1 §§5
 burst and the RC field/burst. The model treats either a command or an interruptible request as a cease already chosen
 for honoring; it does not model requester policy.
 
-| Config | TLC result |
-|---|---|
-| `RcCeaseControl.cfg` | Current C policy fails `HonorsCease` after one valid command: 6 generated, 6 distinct states. |
-| `RcCeaseFixed.cfg` | Pass: 357 generated, 174 distinct states. All five invariants and eventual stop hold for two calls. |
+An RC arrives in one of two forms. A dedicated RC burst is checked by its Single Burst BPTC, CRC-7 and color code. One
+embedded in voice burst F is checked by its 7-bit CRC alone, and an ordinary burst F's null fragment passes that CRC
+once in 128. The model has three inputs: a dedicated cease (at most once per call, §6.3.5), an embedded cease the site
+repeats (up to twice), and one burst F noise hit. `HonorsCease` requires a stop after one dedicated cease or two
+embedded ones. `NoFalseStop` forbids a stop caused by noise alone.
 
-The C requires a second valid cease within `DMR_CALL_RC_CONFIRM_MS`. That conflicts with the single valid emergency
-command allowed by §§6.3.4-6.3.5. A host regression probe on branch `fix/dmr-rc-cease-once`, commit `0cf25c86a`,
-sent one CRC-valid `DMR_RC_CEASE`. `make -C tests/host run-call` reported eight failures: the call remained in the
-voice phase instead of becoming denied with `DMR_TX_ERR_CEASED`, no complete terminator sequence was present at the
-check, and `rc_ceased` remained zero. The branch contains the test only; it does not change the firmware.
+| Config | Policy | TLC result |
+|---|---|---|
+| `RcCeaseControl.cfg` | C before #1559: any cease needs a second | Fails `HonorsCease`: one dedicated cease is ignored (7 states). |
+| `RcCeaseFirst.cfg` | Obey any cease at once | Fails `NoFalseStop`: burst F noise stops the over (17 states). |
+| `RcCeaseFixed.cfg` | #1559: dedicated at once, embedded on its second copy | Pass: 2,064 generated, 888 distinct states. All six invariants and eventual stop hold for two calls. |
+
+A host regression probe (commit `0cf25c86a`) sent one CRC-valid `DMR_RC_CEASE`: the call stayed in the voice phase
+and `rc_ceased` stayed zero. [RadioFoundry#1559](https://github.com/RadioFoundry/RadioFoundry/pull/1559) applies the
+fixed policy: `rc_heard` reads `DMR_RC_EMBEDDED` and keeps `DMR_CALL_RC_CONFIRM_MS` for the embedded form only.
+`test_tx_rc_cease` and `test_tx_rc_cease_embedded` check both cases.
 
 ```sh
 cd formal/tla
-java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
-  -metadir ../../build/formal/tlc-RcCeaseControl -config RcCeaseControl.cfg RcCease
-java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
-  -metadir ../../build/formal/tlc-RcCeaseFixed -config RcCeaseFixed.cfg RcCease
+for c in RcCeaseControl RcCeaseFirst RcCeaseFixed; do
+  java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+    -metadir ../../build/formal/tlc-$c -config $c.cfg RcCease
+done
 ```
 
-The bounded model uses one superframe per call and a two-burst FIFO lead. It proves the ordering, not modem RC
-detection, RF timing, or interoperability. The fixed config is a standards behavior model, not a firmware fix.
+The bounded model uses one superframe per call and a two-burst FIFO lead. It proves the ordering and the acceptance
+rule, not modem RC detection, RF timing, or interoperability.
 
 ## Supplementary services
 

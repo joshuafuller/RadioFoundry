@@ -27,11 +27,11 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 18 | Hotspot network stream to air | TLA+ | 361-1 5.1, 9.1 | `mmdvm.c`, `hotspotSplit.c` | high | medium | done: voice order and index, terminator loss/duplicate, SFR embedded LC (8 of 10 C confirmed) |
 | 19 | Hotspot RF call to network | TLA+ | 361-1 5.1, 7.1.3; 361-2 5.2 | `hotspotUplink.c`, `sfr.c`, `sfrRunner.c` | high | medium | done: split passes; SFR trunk breaks ordering, call closure and LC ownership; combined passes |
 | 20 | Channel, zone and VFO switching state | TLA+ | 361-1 5.1.4, 7.1.1, 9.3.1; 361-2 5.2.1.1, 7.1.1 | `radio_sm.c`, `dmr_call.c` | high | medium | done: target changes accepted during TX while the on-air LC keeps the old destination (C confirmed) |
-| 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed) |
+| 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed); fix keeps the second copy for burst F only (#1559) |
 | 13 | CSBK and MBC PDUs, including Tier III | Lean + C + TLA+ | 361-1 7.2/7.4; 361-2 7; 361-4 7 | `dmrData.c`, `dmrDataService.c`, `dmr_lc.c`, `t3_pdu.c` | high | high | done: typed round trips and ranges; 7,551 vectors agree; field-width mutant rejected; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 
-Order now: 9 (receive side), 11, 12, 14, 13. The bit-exact items found no encoder faults; the findings came from the stateful items, so those go first.
+Order now: every item above is done. Left, by the audit below: 361-3 5.6 UDP/IPv4 header compression (Lean round trip, low effort) and Tier III beyond random access (TLA+, high effort).
 
 ## What the firmware implements, by clause (audit 2026-12-06)
 
@@ -56,7 +56,7 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-2 5.4 talker alias, GPS | yes | yes (one finding) |
 | 361-2 6.1 transmit timeout | yes (tot_hit in dmr_call) | TLA+ call-transmit and channel-access models, with known answers |
 | 361-2 6.2 wide area timing | not found | - |
-| 361-2 6.3 RC transmitter interrupt (cease) | yes | yes (TLA+; single-command C finding) |
+| 361-2 6.3 RC transmitter interrupt (cease) | yes | yes (TLA+; single-command C finding, fixed in #1559) |
 | 361-3 5.3 unconfirmed data | yes | TLA+ text-message send/receive model with loss, duplicate and reorder known answers |
 | 361-3 5.4 confirmed data | yes | TLA+ sender and receive models with known answers (findings) |
 | 361-3 5.6 UDP/IPv4 header compression | yes | no |
