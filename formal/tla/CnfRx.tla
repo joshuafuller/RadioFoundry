@@ -2,7 +2,7 @@
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
 \* Confirmed single-fragment IP to us (S=0, FSN=1000), two data blocks, one rate, destination and SAP.
-\* dmrData.c: confirmedHeader, confirmedBlock, confirmedFinish, dmrDataRxConfirmedEnd/RetryFlags.
+\* dmrData.c: confirmedHeader, confirmedBlock, confirmedFinish, cnfAll, dmrDataRxConfirmedActive/End/RetryFlags.
 \* dmrDataService.c: dmrDataServiceRxBurst/Tick (CNF_RX_STALL_MS), rxResult, handlePacket, rxDuplicate/peerFind.
 \* Each step represents one ordered transmission and its receive/stall (if BF bursts did not arrive, silence >300 ms).
 \* Only responses can be late. A lost header leaves the preceding hold untouched and its data bursts are ignored

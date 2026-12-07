@@ -21,6 +21,8 @@
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/bsOutbound.h"
 
+void formalPdataTerminator(uint32_t dst, uint32_t src, bool firstTry, uint8_t ns, dmrBurst_t *out);
+
 // Keep the production PI builder private: including its translation unit lets this harness call that static function
 // without adding a firmware API solely for a proof.
 #include "dmr/call/dmr_call.c"
@@ -659,6 +661,115 @@ int main(void)
 				printf("%x", metric);
 		}
 		puts((clean || single) ? exp : "");
+	} else if (!strcmp(code, "pdata_counts")) {
+		uint8_t a[4], data[596] = {0};
+		hexbytes(in, a);
+		int length = (a[0] << 8) | a[1];
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS] = {0};
+		dmrDataPrivacy_t p = {.mode = DMR_DATA_PRIVACY_ENCRYPT, .alg = 1, .crypt = data_crypt};
+		dmrDataSetPrivacy(a[3] ? &p : NULL);
+		int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 0x010203, 0x040506,
+			data, length, a[2], 2, bursts, DMR_DATA_MAX_BURSTS);
+		const uint8_t *h = bursts[2].payload;
+		uint8_t fields[] = {(uint8_t)dmrDataBlockLength(a[2]), (uint8_t)dmrDataPacketBursts(length, a[2]),
+			(uint8_t)dmrDataConfirmedBlockData(a[2]), (uint8_t)dmrDataConfirmedBlocks(length, a[2]),
+			(uint8_t)count, bursts[0].payload[3], bursts[1].payload[3], (uint8_t)(h[8] & 0x7f),
+			(uint8_t)(((h[0] & 0x10) ? 0x10 : 0) | (h[1] & 0x0f))};
+		dmrDataSetPrivacy(NULL);
+		phex(fields, sizeof fields); putchar('\n');
+	} else if (!strcmp(code, "pdata_full_udp")) {
+		uint8_t a[1], payload[] = {0xaa, 0xbb, 0xcc};
+		hexbytes(in, a);
+		bool group = a[0] != 0;
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS] = {0};
+		dmrDataSetPrivacy(NULL);
+		dmrDataSetUdpCompression(DMR_UDPC_OFF);
+		int count = dmrDataBuildUDP(group, 0x010203, 0x040506, 50000, 161, payload, sizeof payload,
+			DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+		dmrDataRxReset();
+		dmrDataRxResult_t result = DMR_DATA_RX_NONE;
+		for (int i = 0; i < count; i++) result = dmrDataRxBurst(&bursts[i]);
+		dmrDataIP_t ip = {0}; dmrDataUDP_t udp = {0};
+		bool ipOk = result == DMR_DATA_RX_PACKET && dmrDataGetIP(&dmrDataRxPacket, &ip);
+		bool udpOk = result == DMR_DATA_RX_PACKET && dmrDataGetUDP(&dmrDataRxPacket, &udp);
+		phex(dmrDataRxPacket.data, dmrDataRxPacket.length);
+		printf("%02x%02x%02x%02x%02x%02x%02x%04x%04x%08x%08x", ipOk, udpOk,
+			dmrDataIpIsId(udp.dstIp, group, 0x010203), ip.protocol, ip.ttl, ip.length, udp.length,
+			udp.srcPort, udp.dstPort, udp.srcIp, udp.dstIp);
+		phex(udp.payload, udp.length); putchar('\n');
+	} else if (!strcmp(code, "pdata_full_ip")) {
+		uint8_t payload[] = {8, 0, 0, 0};
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS] = {0};
+		dmrDataSetPrivacy(NULL);
+		int count = dmrDataBuildIP(false, 0x010203, 0x040506, 1, payload, sizeof payload,
+			DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+		dmrDataRxReset();
+		dmrDataRxResult_t result = DMR_DATA_RX_NONE;
+		for (int i = 0; i < count; i++) result = dmrDataRxBurst(&bursts[i]);
+		dmrDataIP_t ip = {0}; dmrDataUDP_t udp = {0};
+		bool ipOk = result == DMR_DATA_RX_PACKET && dmrDataGetIP(&dmrDataRxPacket, &ip);
+		bool udpOk = result == DMR_DATA_RX_PACKET && dmrDataGetUDP(&dmrDataRxPacket, &udp);
+		phex(dmrDataRxPacket.data, dmrDataRxPacket.length);
+		printf("%02x%02x%02x%02x%02x%08x%08x", ipOk, udpOk, ip.protocol, ip.ttl, ip.length, ip.srcIp, ip.dstIp);
+		phex(ip.payload, ip.length); putchar('\n');
+	} else if (!strcmp(code, "pdata_compress_policy")) {
+		dmrDataSetUdpCompression(DMR_UDPC_AUTO);
+		printf("%02x%02x", dmrDataUdpCompress(4001, 5000), dmrDataUdpCompress(5000, 5001));
+		dmrDataSetUdpCompression(DMR_UDPC_ALL);
+		printf("%02x", dmrDataUdpCompress(4001, 5000));
+		dmrDataSetUdpCompression(DMR_UDPC_OFF);
+		printf("%02x\n", dmrDataUdpCompress(5000, 5001));
+	} else if (!strcmp(code, "pdata_terminator")) {
+		uint8_t a[2]; dmrBurst_t burst = {0};
+		hexbytes(in, a);
+		formalPdataTerminator(0x010203, 0x040506, a[0] != 0, a[1], &burst);
+		phex(burst.payload, burst.length); putchar('\n');
+	} else if (!strcmp(code, "pdata_privacy_round")) {
+		uint8_t a[1], payload = 0xaa;
+		hexbytes(in, a);
+		dmrBurst_t bursts[4] = {0};
+		dmrDataPrivacy_t p = {.mode = DMR_DATA_PRIVACY_ENCRYPT, .alg = a[0], .crypt = data_crypt};
+		dmrDataSetPrivacy(&p);
+		int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 0x010203, 0x040506,
+			&payload, 1, DMR_TYPE_RATE_1_2, 0, bursts, 4);
+		bool encrypted = dmrDataPrivacyEncrypted(bursts, count);
+		bool allowed = dmrDataPrivacyAllows(bursts, count);
+		dmrDataRxReset();
+		dmrDataRxResult_t result = DMR_DATA_RX_NONE;
+		for (int i = 0; i < count; i++) result = dmrDataRxBurst(&bursts[i]);
+		uint8_t fields[] = {(uint8_t)count, (uint8_t)dmrDataPrivacyBursts(), encrypted, allowed, result,
+			(uint8_t)dmrDataRxPacket.length, dmrDataRxPacket.sap, dmrDataRxPacket.privacy.present,
+			dmrDataRxPacket.privacy.encrypted, dmrDataRxPacket.privacy.alg, dmrDataRxPacket.privacy.keyId,
+			(uint8_t)(dmrDataRxPacket.privacy.mi >> 24), (uint8_t)(dmrDataRxPacket.privacy.mi >> 16),
+			(uint8_t)(dmrDataRxPacket.privacy.mi >> 8), (uint8_t)dmrDataRxPacket.privacy.mi,
+			dmrDataRxPacket.decrypted, dmrDataRxPacket.data[0]};
+		dmrDataSetPrivacy(NULL);
+		phex(fields, sizeof fields); putchar('\n');
+	} else if (!strcmp(code, "pdata_privacy_block")) {
+		uint8_t payload = 0xaa; dmrBurst_t bursts[3] = {0};
+		dmrDataPrivacy_t p = {.mode = DMR_DATA_PRIVACY_BLOCK};
+		dmrDataSetPrivacy(&p);
+		int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2, &payload, 1,
+			DMR_TYPE_RATE_1_2, 0, bursts, 3);
+		printf("%02x\n", dmrDataPrivacyAllows(bursts, count));
+		dmrDataSetPrivacy(NULL);
+	} else if (!strcmp(code, "pdata_mixed_observe")) {
+		uint8_t source[32] = {0}; dmrBurst_t bursts[3] = {0};
+		dmrDataSetPrivacy(NULL);
+		dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2, source, sizeof source,
+			DMR_TYPE_RATE_3_4, 0, bursts, 3);
+		uint8_t data[26];
+		for (int i = 0; i < 26; i++) data[i] = (uint8_t)(i + 1);
+		bursts[1].dataType = DMR_TYPE_RATE_1_2; bursts[1].length = 12;
+		memcpy(bursts[1].payload, data, 12);
+		memcpy(bursts[2].payload, data + 12, 14);
+		uint32_t crc = dmrDataCRC32(data, sizeof data);
+		bursts[2].payload[14] = (uint8_t)crc; bursts[2].payload[15] = (uint8_t)(crc >> 8);
+		bursts[2].payload[16] = (uint8_t)(crc >> 16); bursts[2].payload[17] = (uint8_t)(crc >> 24);
+		dmrDataRxReset();
+		dmrDataRxBurst(&bursts[0]); dmrDataRxBurst(&bursts[1]);
+		dmrDataRxResult_t result = dmrDataRxBurst(&bursts[2]);
+		printf("%02x%02x%02x\n", result, dmrDataRxPacket.length, dmrDataRxPacket.dataType);
 	} else if (!strncmp(code, "datah_", 6)) {
 		uint8_t a[64] = {0}, payload = 0xaa;
 		int n = hexbytes(in, a);

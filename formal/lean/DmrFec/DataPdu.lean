@@ -93,6 +93,50 @@ def responseTableComplete : Bool :=
 
 example : responseTableComplete := by native_decide
 
+/-! Packet sizing from clauses 8.2.2 and 9.3.21--9.3.22. `rate` is the Data Type. -/
+def blockOctets (rate : Nat) : Nat :=
+  if rate == 7 then 12 else if rate == 8 then 18 else if rate == 10 then 24 else 0
+
+def confirmedDataOctets (rate : Nat) : Nat :=
+  let n := blockOctets rate
+  if n == 0 then 0 else n - 2
+
+def blocksFor (length perBlock : Nat) : Nat :=
+  if perBlock == 0 then 0 else (length + 4 + perBlock - 1) / perBlock
+
+structure PacketLayout where
+  blocks : Nat
+  padOctets : Nat
+  blocksToFollow : Nat
+  deriving BEq, Repr
+
+def unconfirmedLayout (length rate additionalHeaders : Nat) : Option PacketLayout :=
+  let perBlock := blockOctets rate
+  if length == 0 || perBlock == 0 then none else
+  let blocks := blocksFor length perBlock
+  let pad := blocks * perBlock - 4 - length
+  if pad > 31 || blocks + additionalHeaders > 127 || blocks * perBlock > 612 then none
+  else some { blocks, padOctets := pad, blocksToFollow := blocks + additionalHeaders }
+
+def layoutEquations : Bool :=
+  [7, 8, 10].all fun rate =>
+    (List.range (if rate == 10 then 596 else 608)).all fun i =>
+      [0, 1].all fun additional =>
+        match unconfirmedLayout (i + 1) rate additional with
+        | none => false
+        | some l =>
+            l.blocks * blockOctets rate = i + 1 + l.padOctets + 4 &&
+            l.blocksToFollow = l.blocks + additional && l.padOctets <= 31
+
+example : layoutEquations := by native_decide
+
+def uniformDataType : List Nat → Bool
+  | [] | [_] => true
+  | x :: y :: rest => x == y && uniformDataType (y :: rest)
+
+example : uniformDataType [7, 7, 7] := by native_decide
+example : !uniformDataType [7, 8] := by native_decide
+
 /-- Fields exposed by `dmrDataRxBurst`, followed by the two LLIDs. The first octet is its result:
 zero while blocks remain, one for a header-only packet. -/
 def observation : Header → List Nat

@@ -4,6 +4,8 @@
 \* Confirmed data, stop and wait (TS 102 361-3 5.4; TS 102 361-1 9.3.24, table 8.3), our radio sending NMsg messages to
 \* one receiver. Any packet or response can be lost; a response can come late (through a hotspot), a packet cannot
 \* (one transmission is received or lost before the next goes). Sender rules from the C (core/dmr/dmrDataService.c):
+\*   ipStart queues, ipTransmit sends, ipTxDone begins the wait, ipResponse matches the answer, ipRetry resends, and
+\*   ipFinish records the result. The bit-exact direct-mode terminator is checked separately by PACKET.
 \*   N(S) per peer, stepped after an ACK (nsSet in ipResponse); after a failure (all tries used, ipFinish) it is NOT
 \*   stepped unless StepOnFail; a NACK "out of sequence" (type 101, status VI) resyncs N(S) to VI + 1 and counts as a try.
 \* Receiver, RxSpec = TRUE: 9.3.24 as written, the receiver other makes' radios run: N(S) = VI is a duplicate (ACKed,
