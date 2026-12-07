@@ -26,6 +26,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 17 | Repeater wake-up | TLA+ | 361-1 5.1 | `dmr_call.c` | high | medium | done: 600 ms vs 360 ms window, attempt budget, second drop, foreign-CC monitor (C confirmed) |
 | 18 | Hotspot network stream to air | TLA+ | 361-1 5.1, 9.1 | `mmdvm.c`, `hotspotSplit.c` | high | medium | done: voice order and index, terminator loss/duplicate, SFR embedded LC (8 of 10 C confirmed) |
 | 19 | Hotspot RF call to network | TLA+ | 361-1 5.1, 7.1.3; 361-2 5.2 | `hotspotUplink.c`, `sfr.c`, `sfrRunner.c` | high | medium | done: split passes; SFR trunk breaks ordering, call closure and LC ownership; combined passes |
+| 22 | Standalone SFR repeater and user roles | TLA+ + C | 361-1 7.1.3, 9.1, G.2.2; 361-2 5.1.1 | `sfr.c`, `sfrRunner.c`, `radio_sfr.c` | high | medium | done: 90 ms opposite-slot order, fields, late entry, handover, users and CWID pass; Idle call hang and collision LC cross-wire (C confirmed) |
 | 20 | Channel, zone and VFO switching state | TLA+ | 361-1 5.1.4, 7.1.1, 9.3.1; 361-2 5.2.1.1, 7.1.1 | `radio_sm.c`, `dmr_call.c` | high | medium | done: target changes accepted during TX while the on-air LC keeps the old destination (C confirmed) |
 | 21 | Reverse-channel transmitter interrupt | TLA+ | 361-1 5.1.2.3, 6.4, C.2; 361-2 6.3 | `dmr_call.c`, `dmrFecRc*` | high | low | done: one valid cease is ignored (C confirmed); fix keeps the second copy for burst F only (#1559) |
 | 13 | CSBK and MBC PDUs, including Tier III | Lean + C + TLA+ | 361-1 7.2/7.4; 361-2 7; 361-4 7 | `dmrData.c`, `dmrDataService.c`, `dmr_lc.c`, `t3_pdu.c` | high | high | done: typed round trips and ranges; 7,551 vectors agree; field-width mutant rejected; reserved bit leaks in C_UDTHU only on out-of-contract input |
@@ -42,6 +43,7 @@ diff or TLA+ model with mutants or a known-answer config.
 |---|---|---|
 | 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | yes (Lean/C vectors and decoder contracts, including RC Single Burst BPTC) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
+| 361-1 7.1.3, 9.1 / 361-2 5.1.1 standalone SFR repeat | yes | TLA+ order, fields, late entry, handover, collision, user roles and CWID; two C-confirmed findings |
 | 361-1 7.1 LC structure | yes | yes |
 | 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | yes (typed Lean round trips and ranges, C vectors, field-width control) |
 | 361-1 7.3 / D.2 idle message | not found | - |

@@ -989,6 +989,64 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-HotspotUplinkSplit -config HotspotUplinkSplit.cfg HotspotUplink
 ```
 
+## Standalone SFR repeater and user roles
+
+[`StandaloneSfr.tla`](tla/StandaloneSfr.tla) follows the standalone path through `radio_sfr_user`,
+`sfrEngineRfBurst`, `sfrEngineOutboundSlot`, the runner's 90 ms queue, late-entry gate, embedded-LC update at voice A,
+and the CWID quiet-period gate. One model step is a 30 ms TDMA slot. It covers ordinary repeat, a call joined at
+voice B, a clean terminator/header handover, two colliding inbound talkers, call hang, the user role's direct/repeated
+copy de-duplication, repeater-only receive, standard and ERDM slot/sync/color-code wiring, and CWID after traffic.
+
+The preservation checks use TS 102 361-1 V2.7.1 §§7.1.3.0, 9.1.1-9.1.3, 9.3.3 and G.2.2, and TS 102 361-2
+V2.5.1 §§5.1.1.2-5.1.1.3. A repeated data burst keeps its data type and payload; the runner regenerates its output
+color code and sync. A repeated voice burst keeps its payload and order, regenerates the LCSS sequence, and loads
+one whole LC at voice A for the following B-E fragments. The model treats a repeated PI header as data type 0; it
+does not model undocumented modem-internal QR encoding or RF errors. The bit encodings of CC, data type, EMB and
+Full LC are already covered by the Lean/C field and LC comparisons above; this model checks which values the SFR
+state machine carries from input to output.
+
+| Config | Result | Distinct states |
+|---|---|---:|
+| `StandaloneSfrControl.cfg` | Pass: normal, late entry, clean handover, both user receive modes and CWID | 254 |
+| `StandaloneSfrHang.cfg` | `HangUsesTerm` fails: Idle follows the repeated terminator | 18 |
+| `StandaloneSfrHangFixed.cfg` | Pass: regenerate the call's terminator during call hang | 46 |
+| `StandaloneSfrCollision.cfg` | `EmbeddedOwner` fails: Alpha voice A is sent with Bravo's LC | 12 |
+| `StandaloneSfrCollisionFixed.cfg` | Pass: bind each queued voice burst to its LC owner | 48 |
+| `StandaloneSfrMutant.cfg` | Known answer: repeat on the inbound slot; `SlotTiming` fails | 8 |
+
+The call-hang counterexample is `H(alpha), A(alpha), T(alpha), Idle(alpha)`. TS 102 361-2 §5.1.1.3 says the BS
+shall transmit call-hangtime Terminator-with-LC PDUs, then Idle only after `T_CallHt` expires; TS 102 361-1 G.2.2
+defines the same states. The C repeats the received terminator once, then `sfrEngineOutboundSlot` returns
+`SFR_TX_IDLE` for its configured hang interval.
+
+The collision counterexample is `H(alpha), A(alpha), H(bravo)` before Alpha's queued A reaches the outbound slot.
+The second header replaces the engine-wide `rfLc`; when Alpha's A is dequeued, `sfrEngineOutboundSlot` attaches
+Bravo's LC. That crosses the voice payload and the LC which TS 102 361-1 §7.1.3.0 requires to stay within one voice
+superframe, and breaks TS 102 361-2 §5.1.1.2's recovered-LC repeat. A clean `T(alpha), H(bravo)` handover passes.
+
+[`probes/sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) runs both traces against the unmodified C.
+It intentionally exits 1:
+
+```text
+FAIL call_hang: after terminator got action=2 (IDLE=2), expected repeated Terminator-with-LC
+FAIL collision_lc_owner: talker A voice-A uses LC source=4 destination=3; expected source=2 destination=1
+sfr_repeater_deviations: 2 failed
+```
+
+```sh
+cc -std=c11 -O2 -DCONFIG_SFR=1 -Icore -Ihal -I. \
+  -o build/formal/sfr_repeater_deviations formal/probes/sfr_repeater_deviations.c core/dmr/sfr.c
+build/formal/sfr_repeater_deviations
+
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-StandaloneSfrControl -config StandaloneSfrControl.cfg StandaloneSfr
+```
+
+This is a bounded scripted state space, not an RF or modem proof. It proves the software queue's order and field
+ownership for the modeled traces. It does not prove modem FIFO latency, raw EMB bits, CACH, RF switching, bit-error
+behavior, or interoperability.
+
 ## CSBK and MBC field proofs
 
 `DmrFec/Csbk.lean` models the common 80-bit CSBK/MBC information field from TS 102 361-1 V2.7.1
