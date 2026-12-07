@@ -25,6 +25,12 @@ TrackInit == [lastTc |-> 2, agree |-> 0, slot1 |-> 0, slot2 |-> 0,
               lastCc |-> 0, ccMatches |-> 0, cc |-> 1]
 BsInit == [tick |-> 0, next |-> 1, q1 |-> <<>>, q2 |-> <<>>, out |-> <<>>,
            late |-> 0, waits |-> 0]
+AirInit == [running |-> FALSE, rx |-> FALSE, configuredCc |-> 0, filterCc |-> 0, txCc |-> 0,
+            sync |-> "none", tx |-> FALSE, listen |-> FALSE, hold |-> FALSE,
+            restarts |-> 0, holdRestart |-> 0, answerRestart |-> 0,
+            answerBeforeRestart |-> FALSE, reports |-> <<>>,
+            bs |-> FALSE, keyed |-> FALSE, firstTs |-> 0, restartTs |-> 0,
+            air |-> <<>>]
 
 TapHash(b) == IF FixTapHash THEN b ELSE "a5b8ab42"
 Event(ev, kind, source, id) == [event |-> ev, kind |-> kind, source |-> source, id |-> id]
@@ -34,8 +40,9 @@ TxInit == [q |-> <<>>, phase |-> "ours", active |-> TRUE, endReq |-> FALSE, done
            acceptedIds |-> <<>>, takenIds |-> <<>>,
            steps |-> 0, hadAir |-> FALSE, listened |-> FALSE, orderOk |-> TRUE, gapOk |-> TRUE]
 
-VARIABLES pc, rxSeen, rxOut, fSeen, rcOut, tapSeen, tapLast, tapOut, tx, lc, track, bs
-vars == <<pc, rxSeen, rxOut, fSeen, rcOut, tapSeen, tapLast, tapOut, tx, lc, track, bs>>
+VARIABLES pc, rxSeen, rxOut, fSeen, rcOut, tapSeen, tapLast, tapOut, tx, lc, track, bs, airctl
+vars == <<pc, rxSeen, rxOut, fSeen, rcOut, tapSeen, tapLast, tapOut, tx, lc, track, bs, airctl>>
+legacyVars == <<rxSeen, rxOut, fSeen, rcOut, tapSeen, tapLast, tapOut, tx, lc, track, bs>>
 
 Init ==
   /\ pc = 0
@@ -50,6 +57,7 @@ Init ==
   /\ lc = LcInit
   /\ track = TrackInit
   /\ bs = [e \in Engines |-> BsInit]
+  /\ airctl = [e \in Engines |-> AirInit]
 
 \* hrc6000_dmr_decode/hrc6000_dmr_payload_len/rx_report/take and
 \* hrc7000_dmr_decode/hrc7000_dmr_payload_len/rx_burst normalize the chip reports. The HR_C6000's duplicate EMB
@@ -227,7 +235,7 @@ BsBoundary ==
 \* One bounded contract script. It includes each receive kind, non-RC and RC burst F, the real tap collision, header
 \* and voice underruns, a full-queue rejection, a data burst, a listen slot between every transmitted burst, and a
 \* drain after tx_end. Keeping their order fixed removes irrelevant interleavings; none of the invariants depends on it.
-Next == CASE pc = 0 -> Receive("voiceA")
+LegacyNext == CASE pc = 0 -> Receive("voiceA")
            [] pc = 1 -> Receive("voiceB")
            [] pc = 2 -> Receive("header")
            [] pc = 3 -> Receive("term")
@@ -270,6 +278,142 @@ Next == CASE pc = 0 -> Receive("voiceA")
            [] pc = 52 -> BsQueue(1, "future", 7)
            [] pc \in 53..55 -> BsBoundary
            [] OTHER -> FALSE
+
+\* The driver lifecycle below is protocol-visible even though its chip register and ISR plumbing is not. It
+\* covers the C host-test path for configured TX CC, sync override, receive-during-TX validation, post-TX hold,
+\* receiver restart, and the base-station first/restart slot contract.
+AirRun ==
+  /\ pc = 56
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.running = TRUE, !.rx = TRUE, !.restarts = @ + 1]]
+  /\ pc' = 57
+  /\ UNCHANGED legacyVars
+
+AirConfigure ==
+  /\ pc = 57
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.configuredCc = 1, !.filterCc = 1]]
+  /\ pc' = 58
+  /\ UNCHANGED legacyVars
+
+AirBegin ==
+  /\ pc = 58
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.tx = TRUE, !.rx = FALSE,
+                                                   !.sync = "ms", !.filterCc = 5]]
+  /\ pc' = 59
+  /\ UNCHANGED legacyVars
+
+AirSetup ==
+  /\ pc = 59
+  /\ airctl' = [e \in Engines |->
+       [airctl[e] EXCEPT !.txCc = airctl[e].configuredCc, !.sync = "ts2",
+         !.air = Append(Append(@, [source |-> "direct-default", cc |-> airctl[e].configuredCc,
+                                    sync |-> "ms", slot |-> 1]),
+                       [source |-> "direct-override", cc |-> airctl[e].configuredCc,
+                        sync |-> "ts2", slot |-> 2])]]
+  /\ pc' = 60
+  /\ UNCHANGED legacyVars
+
+AirListen ==
+  /\ pc = 60
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.listen = TRUE, !.rx = TRUE]]
+  /\ pc' = 61
+  /\ UNCHANGED legacyVars
+
+AirKeyedTerm ==
+  /\ pc = 61
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT
+       !.reports = Append(@, [kind |-> "term", chipCrc |-> FALSE, payloadValid |-> FALSE,
+                               rebuilt |-> TRUE, accepted |-> TRUE])]]
+  /\ pc' = 62
+  /\ UNCHANGED legacyVars
+
+AirKeyedControl ==
+  /\ pc = 62
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT
+       !.reports = Append(@, [kind |-> "csbk", chipCrc |-> FALSE, payloadValid |-> FALSE,
+                               rebuilt |-> FALSE, accepted |-> Mutant = "ChipTrust"])]]
+  /\ pc' = 63
+  /\ UNCHANGED legacyVars
+
+AirFinish ==
+  /\ pc = 63
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.tx = FALSE, !.rx = TRUE, !.hold = TRUE,
+                                                   !.holdRestart = airctl[e].restarts]]
+  /\ pc' = 64
+  /\ UNCHANGED legacyVars
+
+AirAnswer ==
+  /\ pc = 64
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.hold = FALSE, !.answerBeforeRestart = TRUE,
+                                                   !.answerRestart = airctl[e].restarts]]
+  /\ pc' = 65
+  /\ UNCHANGED legacyVars
+
+AirBeginAgain ==
+  /\ pc = 65
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.tx = TRUE, !.rx = FALSE]]
+  /\ pc' = 66
+  /\ UNCHANGED legacyVars
+
+AirFinishAgain ==
+  /\ pc = 66
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.tx = FALSE, !.rx = TRUE, !.hold = TRUE,
+                                                   !.holdRestart = airctl[e].restarts]]
+  /\ pc' = 67
+  /\ UNCHANGED legacyVars
+
+AirQuietRestart ==
+  /\ pc = 67
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.hold = FALSE, !.restarts = @ + 1]]
+  /\ pc' = 68
+  /\ UNCHANGED legacyVars
+
+AirBsStart ==
+  /\ pc = 68
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.bs = TRUE, !.configuredCc = 7,
+                                                   !.sync = "bs", !.rx = FALSE]]
+  /\ pc' = 69
+  /\ UNCHANGED legacyVars
+
+AirBsKey ==
+  /\ pc = 69
+  /\ airctl' = [e \in Engines |->
+       [airctl[e] EXCEPT !.keyed = TRUE, !.txCc = airctl[e].configuredCc, !.firstTs = 1,
+         !.air = Append(@, [source |-> "bs", cc |-> airctl[e].configuredCc,
+                             sync |-> "bs", slot |-> 1])]]
+  /\ pc' = 70
+  /\ UNCHANGED legacyVars
+
+AirBsUnkey ==
+  /\ pc = 70
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.keyed = FALSE]]
+  /\ pc' = 71
+  /\ UNCHANGED legacyVars
+
+AirBsRestart ==
+  /\ pc = 71
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.restartTs = 2]]
+  /\ pc' = 72
+  /\ UNCHANGED legacyVars
+
+AirBsStop ==
+  /\ pc = 72
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.bs = FALSE, !.sync = "ms", !.rx = TRUE,
+                                                   !.restarts = @ + 1]]
+  /\ pc' = 73
+  /\ UNCHANGED legacyVars
+
+AirHalt ==
+  /\ pc = 73
+  /\ airctl' = [e \in Engines |-> [airctl[e] EXCEPT !.running = FALSE, !.rx = FALSE,
+                                                   !.tx = FALSE, !.keyed = FALSE]]
+  /\ pc' = 74
+  /\ UNCHANGED legacyVars
+
+AirNext == AirRun \/ AirConfigure \/ AirBegin \/ AirSetup \/ AirListen \/ AirKeyedTerm \/
+           AirKeyedControl \/ AirFinish \/ AirAnswer \/ AirBeginAgain \/ AirFinishAgain \/
+           AirQuietRestart \/ AirBsStart \/ AirBsKey \/ AirBsUnkey \/ AirBsRestart \/ AirBsStop \/ AirHalt
+
+Next == (LegacyNext /\ UNCHANGED airctl) \/ AirNext
 Spec == Init /\ [][Next]_vars
 
 RxContract == \A e \in Engines :
@@ -333,7 +477,29 @@ BsContract == \A e \in Engines :
   /\ bs[e].late <= 1
   /\ bs[e].waits <= 1
 
+AirFieldContract == \A e \in Engines : \A i \in DOMAIN airctl[e].air :
+  CASE airctl[e].air[i].source = "direct-default" ->
+         /\ airctl[e].air[i].cc = 1 /\ airctl[e].air[i].sync = "ms" /\ airctl[e].air[i].slot = 1
+    [] airctl[e].air[i].source = "direct-override" ->
+         /\ airctl[e].air[i].cc = 1 /\ airctl[e].air[i].sync = "ts2" /\ airctl[e].air[i].slot = 2
+    [] OTHER -> /\ airctl[e].air[i].cc = 7 /\ airctl[e].air[i].sync = "bs" /\ airctl[e].air[i].slot = 1
+
+KeyedReportsValidated == \A e \in Engines : \A i \in DOMAIN airctl[e].reports :
+  airctl[e].reports[i].accepted =>
+    airctl[e].reports[i].payloadValid \/ airctl[e].reports[i].rebuilt
+
+PostTxReceiveContract == \A e \in Engines :
+  /\ pc >= 65 => airctl[e].answerBeforeRestart
+  /\ airctl[e].answerBeforeRestart => airctl[e].answerRestart = airctl[e].holdRestart
+  /\ airctl[e].hold => airctl[e].rx
+
+BsLifecycleContract == \A e \in Engines :
+  /\ pc >= 70 => airctl[e].firstTs = 1
+  /\ pc >= 72 => airctl[e].restartTs = 2
+  /\ pc >= 73 => ~airctl[e].bs /\ airctl[e].sync = "ms"
+  /\ pc = 73 => airctl[e].rx
+
 EngineAgreement == tx["6000"] = tx["7000"] /\ rxOut["6000"] = rxOut["7000"]
                    /\ rcOut["6000"] = rcOut["7000"] /\ tapOut["6000"] = tapOut["7000"]
-                   /\ bs["6000"] = bs["7000"]
+                   /\ bs["6000"] = bs["7000"] /\ airctl["6000"] = airctl["7000"]
 ====

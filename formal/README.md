@@ -52,7 +52,7 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
 
 Every row below is expected to fail. With the known-answer and mutant configurations (`*Known*`, `*Broken*`,
 `*Mutant*`), each documented with its model and failing by design, this is the complete set of failing configurations
-reported by the TLC audit (rechecked 2026-12-07: 229 configurations); passing controls are documented with their model
+reported by the TLC audit (rechecked 2026-12-07: 232 configurations); passing controls are documented with their model
 sections. TLC reports the first invariant it finds violated, so a configuration listing several can name a different one
 first; each row's named invariant was checked alone. A pre-fix configuration deliberately retains the old C
 behavior after the named fix branch. `UNEXPLAINED` means the configuration still describes current C, but no finding
@@ -60,6 +60,7 @@ row or fix branch records the counterexample.
 
 | Config | Invariant | Expected | Reason |
 |---|---|---|---|
+| `BsOutboundAlignKnown.cfg` | `AlignedSchedule` | FAIL | known-answer split-clock parity reversal documented in Split-duplex BS outbound |
 | `BsOutboundControl.cfg` | `GracefulStopDropsNothing` | FAIL | pre-fix model fixed by `fix/dmr-split-graceful-stop` |
 | `CallRx.cfg` | `NewOverIdentity` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
 | `CallRxData.cfg` | `DataEnds` | FAIL | **UNEXPLAINED:** current C leaves the voice call open after outbound data sync; reproduced by a temporary host probe |
@@ -118,6 +119,7 @@ row or fix branch records the counterexample.
 | `HotspotUplinkTrunk.cfg` | `VoiceOrder` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
 | `HotspotUplinkTrunkClose.cfg` | `OneClosePerCall` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
 | `ModemContract.cfg` | `TapComplete` | FAIL | pre-fix model fixed by `fix/dmr-rc-tap-identity` |
+| `ModemContractAirKnown.cfg` | `KeyedReportsValidated` | FAIL | known-answer keyed chip-CRC trust documented in DMR modem event contract |
 | `TxSlotPhaseStale.cfg` | `ReplyOtherTsSlot` | FAIL | pre-fix HR_C7000 b19 phase choice; the current b31 fix is in `fix/dmr-key-in-call-hang` |
 | `PrivacyControl.cfg` | `AllContentCovered` | FAIL | finding “Clear Talker Alias/GPS on privacy channels” |
 | `RadioGlueControl.cfg` | `StunBlocksPending` | FAIL | pre-fix model fixed by `fix/dmr-t3-grant-match` |
@@ -1393,7 +1395,8 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
 ## Split-duplex BS outbound
 
 [`BsOutbound.tla`](tla/BsOutbound.tla) follows `bsOutboundPush`, `bsOutboundSetAt`,
-`bsOutboundSetShortLc`, `bsOutboundNext`, and the split-hotspot `net_burst`, `tx_feed`, and `tx_poll` handoff. A
+`bsOutboundSetShortLc`, `bsOutboundNext`, and the split-hotspot scheduler, clock, role, `net_burst`, `tx_feed`, and
+`tx_poll` handoff. A
 modeled step is one 30 ms outbound opportunity. The model checks the continuous TS1/TS2 sequence and TC label from
 TS 102 361-1 V2.7.1 §§5.1.1 and 9.3.9; the delayed, aligned inbound AT mapping from §§4.5, 6.3 and table 5.1;
 and the four-CACH first/continuation/continuation/last Short LC sequence from §7.1.4. The activity value is a
@@ -1404,12 +1407,18 @@ Idle opportunities contain the exact PR FILL from §7.3 and table D.2, with Data
 continues with silence during a short host gap, closes with its header's LC after the loss timeout, and then returns to
 Idle. A new network header clears the assembled embedded-LC cache, so a stale voice-A fragment cannot override that
 header. These checks cover §5.1.2.3 and TS 102 361-2 V2.5.1 §§5.1.1.2, 5.1.1.3 and 5.2.1.1. The model also
-checks activation and requested downlink stop across both the core and modem queues.
+checks activation and requested downlink stop across both the core and modem queues. The `align` case follows the
+normalized decisions in `slot_clock`, `grid_phase`, `snap_start`/`snap_check`, `slew_start`/`slew_poll`,
+`sched_first_us`, `role_begin`/`role_end`, and the alternate-role stop path. It requires a clock base before key-up,
+maps even scheduled counters to TS1 and odd counters to TS2, unkeys at role end, and reacquires the base before a
+later role keys. It does not model clock-register semantics or physical snap/slew latency.
 
 | Config | TLC result |
 |---|---|
+| `BsOutboundAlignControl.cfg` | Pass, 9 distinct states. Both scheduled counters air on the selected slot after base acquisition and reacquisition. |
+| `BsOutboundAlignKnown.cfg` | Known answer. Reversing scheduled-counter parity violates `AlignedSchedule` after 5 states. |
 | `BsOutboundControl.cfg` | C behavior. `GracefulStopDropsNothing` fails after 7 states: the header, voice A, and terminator have left `bsOutbound`, but all three remain in the modem queue when unkey drops them. |
-| `BsOutboundFixed.cfg` | Pass, 72 distinct states, depth 16. The abstract stop waits for the modem queue as well as `bsOutbound`; the added epoch case also holds. |
+| `BsOutboundFixed.cfg` | Pass, 81 distinct states, depth 16. The abstract stop waits for the modem queue as well as `bsOutbound`; the epoch and split-clock alignment cases also hold. |
 | `BsOutboundKnown.cfg` | Known answer. `TcLabelsFollowing` fails after 3 states when the first TS1 CACH is deliberately labeled TS2. |
 
 The temporary host probe used the real split-hotspot entry points and simulated modem queue, then was removed. Just
@@ -1437,6 +1446,10 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-BsOutboundFixed -config BsOutboundFixed.cfg BsOutbound
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
   -metadir ../../build/formal/tlc-BsOutboundKnown -config BsOutboundKnown.cfg BsOutbound
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundAlignControl -config BsOutboundAlignControl.cfg BsOutbound
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundAlignKnown -config BsOutboundAlignKnown.cfg BsOutbound
 ```
 
 ## BS outbound, SFR runner, and slot-epoch completion
@@ -1451,7 +1464,7 @@ slot sync, raw BPTC/sync/CRC recovery and LC recovery.
 
 The `epoch` case added to `BsOutbound.tla` follows `slotEpochSet`, nearest-slot rounding in `slotEpochLabel`, bounded
 residual tracking and `slotEpochClear`. `BsOutboundEpochControl.cfg` passes in 11 states; the combined fixed model now
-passes in 72 states. `BsOutboundEpochKnown.cfg` reverses TS1/TS2 and violates `EpochLabels` in three states. This proves
+passes in 81 states. `BsOutboundEpochKnown.cfg` reverses TS1/TS2 and violates `EpochLabels` in three states. This proves
 the integer state model, not oscillator accuracy, interrupt timestamp quality or the modem's physical slot boundary.
 
 `StandaloneSfr.tla` already names the runner's three-slot repeat timing, placeholder gap fill, queue ownership and
@@ -1471,9 +1484,10 @@ V2.7.1 clause 5.1.4.2 says, “The BS re-transmits the outbound voice on the alt
 comparison can instead discard a different valid inbound voice burst during the 500 ms echo window. The fixed model
 is an abstract repair; firmware is unchanged.
 
-The eight names left uncovered in this area are LOW VALUE for this audit: codeplug SFR encode/decode, the MMDVM
-same-frequency trigger, runner start/stop, beacon scheduling and the no-data-hold setter. They select product mode or
-copy configuration but do not themselves choose an ETSI bit or transition once the modeled runner is active.
+The retained LOW VALUE names in this area are codeplug SFR encode/decode, the MMDVM same-frequency trigger, the
+beacon-policy setter, the leaf `due` comparison, and the no-data-hold policy setter. Runner start/stop and role glue
+were reclassified because they select sync/CC and logical on-air lifecycle. The retained names do not independently
+choose an ETSI bit, slot, sync family, CC, receiver restart, or keyed-report verdict.
 
 ```sh
 cd formal/tla
@@ -1897,7 +1911,11 @@ event contract with the high-value modem-engine decisions reachable above that b
 - FIFO transmit order, full-queue rejection, in-place filling of a queued empty slot, header/voice underrun behavior,
   listen slots and data drain after `tx_end`;
 - the two BS engines' separate per-slot FIFOs, alternating TS1/TS2 emission, stale tagged-burst drop, future tagged-
-  burst wait, and Idle fill.
+  burst wait, and Idle fill;
+- run/configure/begin/listen/finish/restart/halt lifecycle, configured TX color code and per-burst sync override;
+- software validation of reports received while keyed, including reconstructed known-call terminators but rejection
+  of a bad unvalidated CSBK; and
+- BS sync/CC selection, first-TS1 key-up, requested restart on TS2, and stop back to MS sync and receive.
 
 | Invariant | Contract checked |
 |---|---|
@@ -1909,18 +1927,24 @@ event contract with the high-value modem-engine decisions reachable above that b
 | `TrackingContract` | Alternating TC establishes complementary slot labels, and a color code changes only after the required repeated observation. |
 | `TxFieldContract` | The two chip send-type helpers select the same voice index, A-F LCSS sequence and non-voice Data Type. |
 | `BsContract` | Both engines emit the same alternating per-slot FIFO trace, drop a stale tagged burst, wait for a future one, and fill every otherwise empty active slot with Idle. |
+| `AirFieldContract` | Direct default/override and BS transmissions use the configured TX CC, selected sync family, and requested logical slot even after the receive filter changes. |
+| `KeyedReportsValidated` | A report accepted while keyed has software-valid payload or is rebuilt from the known call state; a chip CRC flag alone is insufficient. |
+| `PostTxReceiveContract` | Direct TX end enters receive hold so an immediate answer is taken before the later quiet-channel restart. |
+| `BsLifecycleContract` | BS key-up begins with TS1, a requested restart selects TS2, and stop restores MS sync and receive state. |
 | `EngineAgreement` | Both engines expose the same modeled receive, RC and TX contract. |
 
 The RC qualification is from TS 102 361-1 V2.7.1 §§6.4.2, 7.1.3.0-7.1.3.1 and 9.3.3: outbound RC uses the
 single-fragment LCSS value 00, PI 1, and the RC Single Burst BPTC. Section 5.1.5.1 places an embedded outbound RC in
-the other logical channel's burst-F opportunity. The fixed model passes all invariants in 57 distinct states. The
-known-answer config accepts burst F with LCSS 01 and violates `RcSingleFragment` after eight states.
+the other logical channel's burst-F opportunity. The fixed model passes all invariants in 75 distinct states. The RC
+known-answer config accepts burst F with LCSS 01 and violates `RcSingleFragment` after eight states. The air
+known-answer trusts an invalid keyed chip report and violates `KeyedReportsValidated` after 64 states.
 
 | Config | Result | Distinct states |
 |---|---|---:|
 | `ModemContract.cfg` | `TapComplete` fails: RC command 5 follows command 4 with the same FNV identity and is dropped | 11 |
-| `ModemContractFixed.cfg` | Pass: complete tap records are the de-duplication identity and every expanded contract path holds | 57 |
+| `ModemContractFixed.cfg` | Pass: complete tap records are the de-duplication identity and every expanded contract path holds | 75 |
 | `ModemContractKnownAnswer.cfg` | Known answer: `RcSingleFragment` fails on LCSS 01 | 8 |
+| `ModemContractAirKnown.cfg` | Known answer: `KeyedReportsValidated` fails when chip CRC state is trusted without software validation or reconstruction | 64 |
 
 The control counterexample exists in the C, not only in the abstraction. Both engines reduce a receive-tap area to a
 32-bit FNV-1a value before deciding whether it changed. These two different 12-byte hard-tap records are valid CC 2
@@ -1959,7 +1983,12 @@ hrc7000BsTest: all 103 checks passed
 ```
 
 The DMR probes cover decode tables, stale-LC entry, slot and color-code following, RC reports, empty-slot fill and TX
-drain. The BS probes cover per-slot FIFO order, exact tagged-slot wait/drop, first TS1 emission and Idle fill. TS
+drain. They also assert the HR_C6000 TS2 sync bytes, both HR_C7000 MS/TS2 register patterns, configured TX CC while
+the receive filter changes, listen-slot reports while keyed, post-TX answer hold, quiet-channel restart, and abort.
+`hotspotSfrTest` corrupts a keyed terminator's RS bytes and checks that the known-call LC is rebuilt instead of trusting
+the chip flag. The BS probes cover per-slot FIFO order, exact tagged-slot wait/drop, first TS1 emission, requested
+restart slot, stop-to-receiver restart, stalled-clock unkey, and Idle fill. `splitDuplexTest` checks snap/slew, grid
+phase, even-counter TS1, exact scheduled emission, role/retune restart, and unkey paths. TS
 102 361-1 V2.7.1 clause 4.6.1 requires the activated BS physical channel to be continuous and says: “If no information
 is available to transmit in outbound time slot 1 and/or outbound time slot 2, the BS shall transmit Idle messages to
 fill out the bursts.” Clause 7.3 requires Data Type Idle and the predetermined PR fill; the bit-exact Idle payload is
@@ -1969,6 +1998,8 @@ already covered by `BS-OUT`.
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
   -metadir ../../build/formal/tlc-ModemContractFixed -config ModemContractFixed.cfg ModemContract
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-ModemContractAirKnown -config ModemContractAirKnown.cfg ModemContract
 ```
 
 This is a bounded contract proof, not modem silicon or RF timing proof. The host probes establish that the C follows

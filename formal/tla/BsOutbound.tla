@@ -8,7 +8,7 @@ CONSTANTS Scenario, FixDrain, BreakTc, BreakEpoch
 
 Slots == 1..2
 Other(s) == 3 - s
-Cases == IF Scenario = "all" THEN {"at", "idle", "hang", "slc", "lc", "drop", "epoch"} ELSE {Scenario}
+Cases == IF Scenario = "all" THEN {"at", "idle", "hang", "slc", "lc", "drop", "epoch", "align"} ELSE {Scenario}
 LCSS(i) == CASE i % 4 = 0 -> "first" [] i % 4 = 3 -> "last" [] OTHER -> "cont"
 Mask(a) == (IF a[1] THEN 1 ELSE 0) + (IF a[2] THEN 2 ELSE 0)
 Abs(a) == IF a >= 0 THEN a ELSE -a
@@ -23,10 +23,13 @@ Term(c) == Burst("term", c, 0, 0)
 
 VARIABLES case, pc, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped,
           activity, atAuto, n, headerLc, voiceOpen, timedOut, netCache,
-          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots, epoch
+          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots, epoch, align
 vars == <<case, pc, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped,
           activity, atAuto, n, headerLc, voiceOpen, timedOut, netCache,
-          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots, epoch>>
+          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots, epoch, align>>
+alignVars == <<case, stopReq, nextTs, coreQ, driverQ, air, dropped, activity, atAuto, n,
+               headerLc, voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext, slcPending,
+               slcQueued, switchS, snapshots, epoch>>
 
 EmptyQ == [s \in Slots |-> <<>>]
 FalseSlots == [s \in Slots |-> FALSE]
@@ -39,6 +42,7 @@ Init == /\ case \in Cases /\ pc = 0 /\ keyed = FALSE /\ stopReq = FALSE /\ nextT
         /\ slcCur = 0 /\ slcNew = 0 /\ slcNext = 0 /\ slcPending = FALSE /\ slcQueued = FALSE
         /\ switchS = 0 /\ snapshots = {0}
         /\ epoch = [valid |-> FALSE, track |-> 0, avg |-> 0, records |-> <<>>, sets |-> 0]
+        /\ align = [base |-> FALSE, phase |-> 7, keyedBeforeBase |-> FALSE, records |-> <<>>]
 
 NextIndex(s) == 2 * n[s] + s - 1
 SwitchBoundary ==
@@ -102,7 +106,7 @@ Produce(s, toDriver) ==
      /\ switchS' = ss.switch /\ slcQueued' = ss.queued
      /\ UNCHANGED <<case, stopReq, keyed, dropped, activity, netCache, slcNext, snapshots, epoch>>
 
-Setup == /\ pc = 0 /\ keyed' = TRUE /\ pc' = 1
+Setup == /\ pc = 0 /\ keyed' = (case # "align") /\ pc' = 1
   /\ coreQ' = (CASE case = "at" -> [coreQ EXCEPT ![1] = <<Header(1)>>]
                   [] case = "hang" -> [coreQ EXCEPT ![1] = <<Header(1), Voice(1, 0, 0)>>]
                   [] case = "drop" -> [coreQ EXCEPT ![1] = <<Header(1), Voice(1, 0, 0), Term(1)>>]
@@ -226,8 +230,58 @@ EpochSteps == case = "epoch" /\
                        slcQueued, switchS, snapshots>>
     [] OTHER -> FALSE
 
-Next == Setup \/ AtSteps \/ IdleSteps \/ HangSteps \/ SlcSteps \/ LcSteps \/ DropSteps \/ DriverAir \/ StopPoll \/ EpochSteps
-Spec == Init /\ [][Next]_vars /\ WF_vars(DriverAir) /\ WF_vars(StopPoll)
+\* hotspotSplit's slot_clock/grid_phase/snap/slew and role transitions choose when scheduled slot counters reach air.
+\* The abstract clock must acquire its base before key-up, preserve even=TS1/odd=TS2, and unkey when a role ends.
+AlignSteps == case = "align" /\
+  CASE pc = 1 ->
+       /\ align' = [align EXCEPT !.base = TRUE, !.phase = 0]
+       /\ pc' = 2
+       /\ UNCHANGED keyed
+       /\ UNCHANGED alignVars
+    [] pc = 2 ->
+       /\ keyed' = TRUE
+       /\ align' = [align EXCEPT !.keyedBeforeBase = ~align.base]
+       /\ pc' = 3
+       /\ UNCHANGED alignVars
+    [] pc = 3 ->
+       LET counter == 10
+           slot == IF BreakEpoch THEN 2 ELSE 1
+       IN /\ align' = [align EXCEPT !.records = Append(@, [counter |-> counter, slot |-> slot,
+                                                           phase |-> align.phase])]
+          /\ pc' = 4
+          /\ UNCHANGED keyed
+          /\ UNCHANGED alignVars
+    [] pc = 4 ->
+       /\ keyed' = FALSE
+       /\ align' = [align EXCEPT !.base = FALSE, !.phase = 9]
+       /\ pc' = 5
+       /\ UNCHANGED alignVars
+    [] pc = 5 ->
+       /\ align' = [align EXCEPT !.base = TRUE, !.phase = 0]
+       /\ pc' = 6
+       /\ UNCHANGED keyed
+       /\ UNCHANGED alignVars
+    [] pc = 6 ->
+       /\ keyed' = TRUE
+       /\ align' = [align EXCEPT !.keyedBeforeBase = @ \/ ~align.base]
+       /\ pc' = 7
+       /\ UNCHANGED alignVars
+    [] pc = 7 ->
+       LET counter == 11
+           slot == IF BreakEpoch THEN 1 ELSE 2
+       IN /\ align' = [align EXCEPT !.records = Append(@, [counter |-> counter, slot |-> slot,
+                                                           phase |-> align.phase])]
+          /\ pc' = 8
+          /\ UNCHANGED keyed
+          /\ UNCHANGED alignVars
+    [] OTHER -> FALSE
+
+StableDriverAir == DriverAir /\ UNCHANGED align
+StableStopPoll == StopPoll /\ UNCHANGED align
+LegacyNext == Setup \/ AtSteps \/ IdleSteps \/ HangSteps \/ SlcSteps \/ LcSteps \/ DropSteps \/
+              StableDriverAir \/ StableStopPoll \/ EpochSteps
+Next == (LegacyNext /\ UNCHANGED align) \/ AlignSteps
+Spec == Init /\ [][Next]_vars /\ WF_vars(StableDriverAir) /\ WF_vars(StableStopPoll)
 
 Alternates == \A i \in 2..Len(air) : air[i].slot = Other(air[i - 1].slot)
 StartsOnTs1 == Len(air) = 0 \/ air[1].slot = 1
@@ -247,6 +301,12 @@ EpochLabels == \A i \in DOMAIN epoch.records :
 EpochResiduals == \A i \in DOMAIN epoch.records : Abs(epoch.records[i].residual) <= 15
 EpochTrackBound == Abs(epoch.track) <= 14
 EpochClearPreservesSets == case = "epoch" /\ pc = 10 => ~epoch.valid /\ epoch.sets = 1
+
+AlignBeforeKey == ~align.keyedBeforeBase
+AlignedSchedule == \A i \in DOMAIN align.records :
+  /\ align.records[i].phase = 0
+  /\ align.records[i].slot = IF align.records[i].counter % 2 = 0 THEN 1 ELSE 2
+RoleEndUnkeys == case = "align" /\ pc \in 5..6 => ~keyed
 
 HeaderOwnsVoiceLc == \A i \in DOMAIN air :
   air[i].burst.kind = "voice" /\ air[i].burst.emb = 0 => air[i].lc = air[i].burst.call
