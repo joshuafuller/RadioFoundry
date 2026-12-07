@@ -52,7 +52,7 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
 
 Every row below is expected to fail. With the known-answer and mutant configurations (`*Known*`, `*Broken*`,
 `*Mutant*`), each documented with its model and failing by design, this is the complete set of failing configurations
-reported by the TLC audit (rechecked 2026-12-07: 226 configurations); passing controls are documented with their model
+reported by the TLC audit (rechecked 2026-12-07: 229 configurations); passing controls are documented with their model
 sections. TLC reports the first invariant it finds violated, so a configuration listing several can name a different one
 first; each row's named invariant was checked alone. A pre-fix configuration deliberately retains the old C
 behavior after the named fix branch. `UNEXPLAINED` means the configuration still describes current C, but no finding
@@ -118,6 +118,7 @@ row or fix branch records the counterexample.
 | `HotspotUplinkTrunk.cfg` | `VoiceOrder` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
 | `HotspotUplinkTrunkClose.cfg` | `OneClosePerCall` | FAIL | pre-fix model fixed by PR #1553 (`pr/dmr-hotspot`) |
 | `ModemContract.cfg` | `TapComplete` | FAIL | pre-fix model fixed by `fix/dmr-rc-tap-identity` |
+| `TxSlotPhaseStale.cfg` | `ReplyOtherTsSlot` | FAIL | pre-fix HR_C7000 b19 phase choice; the current b31 fix is in `fix/dmr-key-in-call-hang` |
 | `PrivacyControl.cfg` | `AllContentCovered` | FAIL | finding “Clear Talker Alias/GPS on privacy channels” |
 | `RadioGlueControl.cfg` | `StunBlocksPending` | FAIL | pre-fix model fixed by `fix/dmr-t3-grant-match` |
 | `RcCeaseControl.cfg` | `HonorsCease` | FAIL | pre-fix model fixed by PR #1559 (`fix/dmr-rc-cease-once`) |
@@ -1975,3 +1976,57 @@ the modeled decisions on its fake chip surfaces. They do not prove interrupt lat
 bus failure recovery, event-ring overflow behavior, collision probability on live traffic, or interoperability. The
 existing `TxEmbLc`, `SFR-ROLE`, `FEC-FIELDS` and `BS-OUT` models remain the proofs of the locked LC handoff, SFR role,
 field coding and bit-exact BS burst construction; this model does not repeat them.
+
+## Direct-mode TX slot phase
+
+[`TxSlotPhase.tla`](tla/TxSlotPhase.tla) models the aligned direct-mode slot choice below the normalized modem
+contract. TS 102 361-1 V2.7.1 clauses 4.2, 4.4.4, 5.1.4.2 and 5.1.4.6 establish alternating 30 ms slots, a shared
+TDMA direct-mode reference, the SFR repeat on the alternate physical slot, and transmission in the selected logical
+slot. The model checks both consequences: a reply on the other TS uses the other physical slot, while a reply on the
+same TS reuses the heard station's slot.
+
+One model tick is a 30 ms boundary. The heard TS2 station occupies every other interval and reports its burst at the
+ending tick. `LAYER2_STATUS.b31` alternates each tick. An HR_C7000 burst armed at tick k is recorded on air from
+k+1 to k+2, matching `tx_tick`. `hrc7000_dmr_tx_begin` chooses the received chip phase for the same TS and its
+complement for the other TS; `tx_tick` arms only when b31 equals that choice. After an own transmission,
+`RX_TYPE_INFO.b19` may be either phase. The fixed model captures b31 at the receive report so phase capture and arm
+use one convention.
+
+The HR_C6000 lane models the equivalent `take`/`tx_tick` path: `take` derives the ended slot from the report tick,
+TS1/TS2 sync corrects `phase_ts`, and `tx_tick` selects the target TS from the next phase. It therefore passes both
+reply-slot invariants in the stale and fixed HR_C7000 configurations.
+
+| Config | Phase source and precondition | Result | Distinct states |
+|---|---|---|---:|
+| `TxSlotPhaseStale.cfg` | HR_C7000 b19 after own TX; other-TS reply | `ReplyOtherTsSlot` fails: the TS1 reply occupies the TS2 station's slot | 82 before the counterexample |
+| `TxSlotPhaseFixed.cfg` | report-time b31 after own TX; same- and other-TS replies | Pass, including `ReplyEventuallyAirs` | 200 |
+| `TxSlotPhaseFresh.cfg` | old b19 rule with no prior own TX; same- and other-TS replies | Pass, including `ReplyEventuallyAirs` | 40 |
+
+The fresh control documents the 2026-10-16 bench condition. With no earlier own TX, b19 agreed with the report
+phase, so the old rule passed even though the field was not reliable after an over.
+
+The C correspondence is the focused `hrc7000DmrTest`. Commit `1561a76ec` adds the RED case over `origin/main`; its
+checks at `tests/host/hrc7000DmrTest.c:1546,1550,1552` fail because the chosen phase arms the TS1 reply over the TS2
+hang. `b03aa6c65` on `fix/dmr-key-in-call-hang` applies the b31 rule and passes; its test also fails on the
+intermediate SLOTON-based fix `2fdb6e45a`. The formal model is tied to the b31 rule, not to that intermediate rule.
+
+```text
+1561a76ec over origin/main:
+FAIL hrc7000DmrTest.c:1546: eng.tx_chip_slot == 0
+FAIL hrc7000DmrTest.c:1550: REG(C7_LAYER2_TXRX_CTRL) != 0x80u
+FAIL hrc7000DmrTest.c:1552: REG(C7_LAYER2_TXRX_CTRL) == 0x80u
+hrc7000DmrTest: 3 failures
+
+fix/dmr-key-in-call-hang b03aa6c65:
+hrc7000DmrTest: all passed
+```
+
+```sh
+cd formal/tla
+java -cp /home/user/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir /tmp/tlc-tx-slot -config TxSlotPhaseFixed.cfg TxSlotPhase
+```
+
+This proves the driver phase arithmetic over the measured register observations. It does not prove undocumented chip
+register semantics, interrupt latency, PA ramping, RF isolation, or that b31 is reliable on hardware beyond the
+reported trace.
