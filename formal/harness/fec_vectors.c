@@ -440,6 +440,10 @@ int main(void)
 			dmr_lc_unpack(pdu, &lc);
 			printf("%02x%02x%02x%02x%06x%06x\n",
 				lc.pf, lc.flco, lc.fid, lc.svc, (unsigned)lc.dst, (unsigned)lc.src);
+		} else if (!strcmp(code, "lc_is_voice")) {
+			uint8_t pdu[DMR_LC_BYTES];
+			hexbytes(in, pdu);
+			printf("%x\n", dmr_lc_is_voice(pdu));
 		} else if (!strcmp(code, "ta_encode")) {
 			uint8_t d[DMR_TA_TEXT_MAX + 2], pdus[DMR_TA_LC_MAX][DMR_LC_BYTES] = {{0}};
 			int n = hexbytes(in, d);

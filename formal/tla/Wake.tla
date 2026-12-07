@@ -4,7 +4,7 @@
 \* Tier II, BS-established timing, one MS and one slot. From core/dmr/call/dmr_call.c:
 \* dmr_call_ptt, tx_ptt_pressed/released, tx_access, tx_wakeup, tx_poll, tx_rewake,
 \* tx_start_voice/data, tx_finished, data_end, dmr_call_data_tx, on_event, handle_event,
-\* rx_burst, cc_other, repeater_up and dmr_call_poll.
+\* rx_burst, cc_other, repeater_up, dmo_timing and dmr_call_poll.
 \* A time unit is one 30 ms slot. A queued local wake gets its own slot within a frame.
 \* A sent burst is delivered or lost in that slot. Consecutive missed outbound bursts can delay
 \* qualification. A later BS burst can qualify any open wake attempt. Voice/data lists and drain are shortened

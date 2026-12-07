@@ -253,6 +253,9 @@ def main : IO Unit := do
       let pdu := hexBytes (voiceLcPf pf group svc dst src)
       IO.println s!"lc_pack {hexBytes ([pf, if group then 0 else 1] ++ fields)} {pdu}"
       IO.println s!"lc_unpack {pdu} {hexBytes ([pf, voiceOpcode group] ++ fields)}"
+  -- Exhaust the first octet: PF and R do not change the six-bit FLCO classification.
+  for first in List.range 256 do
+    IO.println s!"lc_is_voice {hexBytes (first :: List.replicate 8 0)} {if isVoiceLc first then 1 else 0}"
   -- Single-byte ASCII / ISO encoder inputs and wire-format decoder inputs for all four formats.
   for fmt in List.range 4 do
     for len in List.range (aliasMax fmt + 1) do

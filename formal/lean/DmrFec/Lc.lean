@@ -15,6 +15,12 @@ def lcUInt (xs : List Nat) : Nat := xs.foldl (fun a x => 256 * a + x) 0
 
 def voiceOpcode (group : Bool) : Nat := if group then 0 else 3
 
+/-- TS 102 361-1 figure 7.1 puts PF and R above the six-bit FLCO. TS 102 361-2
+tables 7.1 and 7.2 assign the two conventional voice opcodes. -/
+def isVoiceLc (firstOctet : Nat) : Bool :=
+  let flco := firstOctet % 64
+  flco == voiceOpcode true || flco == voiceOpcode false
+
 def voiceOptions (group emergency broadcast ovcm : Bool) (priority : Nat) : Nat :=
   bitsToNat ([emergency, false, false, false, group && broadcast, ovcm] ++ natBits 2 priority)
 
@@ -93,6 +99,7 @@ example : aliasLc 0 [65] = [[4, 0, 3, 4, 0, 0, 0, 0, 0]] := by native_decide
 example : (List.range 4).map (fun f => aliasRead (aliasLc f (List.range (aliasMax f))).reverse) =
     (List.range 4).map (fun f => some (f, List.range (aliasMax f))) := by native_decide
 example : gpsRead (gpsLc 7 (-8388608) 16777215) = (7, -8388608, 16777215) := by native_decide
+example : (List.range 256).filter isVoiceLc = [0, 3, 64, 67, 128, 131, 192, 195] := by native_decide
 
 /-- The same with the Protect Flag (TS 102 361-1 9.1.6 Full LC layout, 9.3.10: PF is the first bit of octet 0) set as given. -/
 def voiceLcPf (pf : Nat) (group : Bool) (svc dst src : Nat) : List Nat :=

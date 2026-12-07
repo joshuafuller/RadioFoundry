@@ -1,13 +1,15 @@
 ---- MODULE CallRx ----
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
-\* dmr_call_poll -> handle_event -> rx_burst -> rx_header_lc, rx_lc, rx_late_entry, rx_embedded, rx_end.
+\* dmr_call_poll -> handle_event -> rx_burst -> rx_header_lc, rx_lc, rx_late_entry, rx_embedded, rx_end,
+\* including cc_known, ts_known and le_reset.
+\* Poll/Expired follows elapsed/fade_ms; reply state follows set_reply, reply_window_s, reply_running and effective_target.
 \* This is the receive side of hal_dmr_modem_t. The modem reports a complete embedded LC with voice F after B-E
 \* (TS 102 361-1 7.1.3.0: "All four bursts of one LC message shall be carried within a single voice superframe.").
 \* dmr_call.c does not call dmr_emb_rx_push or dmr_emb_lc_decode_bits. The software reassembler is on the hotspot host
 \* path (EmbRx.tla), not this path. No stale chip RAM, undetected bit errors, or out-of-order reports are injected.
 EXTENDS Naturals, Sequences
-CONSTANTS Scenario, Losses, FixGap, FixDataEnd, BreakAllCall, BreakEarly, BreakAccept
+CONSTANTS Scenario, Losses, FixGap, FixDataEnd, BreakAllCall, BreakEarly, BreakAccept, BreakFade, BreakReply
 None == <<>>
 Alpha == <<9997030, 91, "group">>
 Bravo == IF Scenario = "handoff" THEN <<9997031, 91, "group">> ELSE <<9997031, 9997041, "private">>
@@ -25,7 +27,7 @@ Quiet == Burst("quiet", None, 0)
 \* "handoff" is one continuous repeater outbound stream, with a new source at the next superframe, not two MS overs.
 \* "data" is repeater outbound data sync directly after F, then the rest of an unconfirmed data packet.
 \* 361-2 6.1 allows transmit timeout to stop without a terminator. "timeout" takes that branch after F.
-Separate == Scenario \in {"normal", "timeout"}
+Separate == Scenario \in {"normal", "timeout", "fade"}
 Air == <<H(Alpha)>> \o SF(Alpha) \o
        CASE Scenario = "handoff" -> SF(Bravo) \o <<T(Bravo)>>
          [] Scenario = "data" -> <<Burst("data head", None, 0)>> \o
@@ -37,16 +39,23 @@ Air == <<H(Alpha)>> \o SF(Alpha) \o
                                     <<T(AllUnit), H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
          [] Scenario = "monitor" -> <<T(Alpha), H(Charlie)>> \o SF(Charlie) \o <<T(Charlie)>>
          [] Scenario = "timeout" -> <<H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
+         [] Scenario = "fade" -> <<>>
          [] OTHER -> <<T(Alpha), H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
 Fade == 7  \* default 390 ms, first expired sample on this grid is 420 ms (7 same-slot opportunities)
-End == Len(Air) + Fade
+End == Len(Air) + Fade + (IF Scenario = "fade" THEN 4 ELSE 0)
 At(n) == IF n \in 1..Len(Air) THEN Air[n] ELSE Quiet
 NoLate == [last |-> 0, idx |-> 0, pair |-> FALSE, held |-> None]
 NoRx == [lc |-> None, play |-> FALSE, last |-> 0, le |-> NoLate, term |-> None, termAt |-> 0]
-VARIABLES t, rx, frags, headers, complete, heard, lastVoice, monitor
-vars == <<t, rx, frags, headers, complete, heard, lastVoice, monitor>>
+NoReply == [target |-> None, until |-> 0]
+VARIABLES t, rx, frags, headers, complete, heard, lastVoice, monitor, reply
+vars == <<t, rx, frags, headers, complete, heard, lastVoice, monitor, reply>>
 Init == t = 0 /\ rx = NoRx /\ frags = {} /\ headers = {} /\ complete = {} /\ heard = FALSE /\
-        lastVoice = 0 /\ monitor = FALSE
+        lastVoice = 0 /\ monitor = FALSE /\ reply = NoReply
+
+Expired(n, since) == IF BreakFade THEN n - since > Fade ELSE n - since >= Fade
+ReplyWindow(lc) == IF lc[3] = "private" THEN 3 ELSE 2
+ReplyRunning(n, r) == r.target # None /\ (IF BreakReply THEN n <= r.until ELSE n < r.until)
+EffectiveTarget(n, r) == IF ReplyRunning(n, r) THEN r.target ELSE Charlie
 
 \* dmr_call.c group_listened/own_echo/rx_accept. Group 91 is selected/listed, 9997041 is this MS,
 \* and Echo is the recent repeater copy of this MS's own over. Digital monitor widens addressing, not echo policy.
@@ -62,7 +71,7 @@ FirmwareAccept(lc, mon) == BreakAccept \/ (CurrentEligible(lc, mon) /\
 Close(r) == [r EXCEPT !.lc = None, !.play = FALSE, !.le = NoLate]
 Take(r, lc, n) == [r EXCEPT !.lc = lc, !.play = FirmwareAccept(lc, monitor), !.last = n, !.le = NoLate]
 Late(r, b, lc, n) ==
-    LET prev == IF n - r.le.last >= Fade THEN NoLate ELSE r.le
+    LET prev == IF Expired(n, r.le.last) THEN NoLate ELSE r.le
         follows == prev.last # 0 /\ b.idx = (prev.idx + 1) % 6
         pair == prev.pair \/ follows
         from == IF lc # None THEN lc ELSE IF follows THEN prev.held ELSE None
@@ -86,8 +95,8 @@ Deliver(r, b, lc, n) ==
       [] OTHER -> IF r.lc = None THEN r
                   ELSE IF FixDataEnd THEN Close(r) ELSE [r EXCEPT !.last = n]
 Poll(r, n) ==
-    IF r.lc # None /\ n - r.last >= Fade THEN Close(r)
-    ELSE IF n - r.le.last >= Fade THEN [r EXCEPT !.le = NoLate] ELSE r
+    IF r.lc # None /\ Expired(n, r.last) THEN Close(r)
+    ELSE IF Expired(n, r.le.last) THEN [r EXCEPT !.le = NoLate] ELSE r
 
 Step(got) ==
     /\ t < End
@@ -99,6 +108,8 @@ Step(got) ==
            decoded == IF finished \/ (BreakEarly /\ got /\ voice /\ b.idx = 1) THEN b.lc ELSE None
            \* With 10-25 ms polls, the 390 ms deadline has already been checked at the 420 ms opportunity.
            before == Poll(rx, n)
+           after == IF got THEN Deliver(before, b, decoded, n) ELSE before
+           closed == rx.lc # None /\ rx.play /\ after.lc = None
        IN /\ t' = n
           /\ heard' = got
           /\ frags' = IF ~voice \/ b.idx \in {0, 5} THEN {}
@@ -106,7 +117,8 @@ Step(got) ==
           /\ headers' = IF got /\ b.kind = "header" THEN headers \cup {b.lc} ELSE headers
           /\ complete' = IF finished THEN complete \cup {b.lc} ELSE complete
           /\ lastVoice' = IF got /\ (voice \/ b.kind = "header") THEN n ELSE lastVoice
-          /\ rx' = IF got THEN Deliver(before, b, decoded, n) ELSE before
+          /\ rx' = after
+          /\ reply' = IF closed THEN [target |-> rx.lc, until |-> n + ReplyWindow(rx.lc)] ELSE reply
           /\ UNCHANGED monitor
 
 Receive == t < Len(Air) /\ Step(TRUE)
@@ -117,7 +129,7 @@ EnableMonitor ==
     /\ monitor' = TRUE
     /\ rx' = IF rx.lc # None /\ ~rx.play /\ FirmwareAccept(rx.lc, TRUE)
              THEN [rx EXCEPT !.play = TRUE] ELSE rx
-    /\ UNCHANGED <<t, frags, headers, complete, heard, lastVoice>>
+    /\ UNCHANGED <<t, frags, headers, complete, heard, lastVoice, reply>>
 Next == Receive \/ Lose \/ EnableMonitor \/ (t = End /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
@@ -142,6 +154,9 @@ DataEnds == (heard /\ At(t).kind = "data head") => rx.lc = None
 \* 361-2 5.2.1.3.3.10: "The CCL ends the call and transitions to the Out_of_Sync state". Fade is local policy,
 \* not ETSI call hangtime. Test the configured bound from the last voice or voice header, not from unrelated data.
 FadeBound == t - lastVoice >= Fade => rx.lc = None
+\* Product reply timer: the heard group/private target wins only strictly before its configured deadline.
+ReplyTimer == reply.target = None \/
+  (IF t < reply.until THEN EffectiveTarget(t, reply) = reply.target ELSE EffectiveTarget(t, reply) = Charlie)
 \* 361-2 5.2.1/5.2.2 addressing: only selected/listed group calls, all calls, and individual calls to this MS play.
 OnlyEligiblePlays == ~rx.play \/ RequiredEligible(rx.lc, monitor)
 \* 361-1 Annex A: in a non-partitioned system, only 0xFFFFFF addresses every MS.

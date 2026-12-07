@@ -96,21 +96,26 @@ the FIPS 197 C.3 known answer, and its OFB construction follows NIST SP 800-38A 
 
 The existing 128 EMB vectors cover both values of clause 9.3.2's PI bit for every color code and LCSS. Privacy does
 not touch a burst's sync, EMB or slot type: its hook receives only the three 72-bit AMBE frames. The complete PI-burst
-vector separately checks Data Type 0 and its center sync. `run_fec.sh` agrees on all privacy rows and 137,638 rows in
+vector separately checks Data Type 0 and its center sync. `run_fec.sh` agrees on all privacy rows and 146,572 rows in
 the combined lane. Seven mutants all fail: the PI mask, AES reduction polynomial, MI feedback, IV offset, OFB skip,
 AMBE parameter bit 48 and Anytone zeroed-frame exception.
 
-The TLA+ model covers LC privacy selection, PI key ID, PI loss, encrypted late entry, data privacy and both hotspot PI
-paths. A PI heard before late entry is attached only to an LC with the privacy service option. AES voice is played only
-after a PI header selecting our key; a missing PI or another key ID is dropped. Motorola BP encrypts packet data;
-Anytone BP and AES block it because they have no packet-data form. `hotspotSplit` / `hotspotSfr` preserve a PI header;
+The TLA+ model covers LC privacy selection, PI key ID, PI loss, encrypted late entry, same-LC resume, data privacy and
+both hotspot PI paths. A PI heard before late entry is attached only to an LC with the privacy service option. Late
+entry needs two consecutive voice bursts before `rx_late_entry` opens the call. After a fade or sync loss,
+`rx_resuming` retains the PI only for the same LC; a new pending PI supersedes it. `rx_voice`/`rx_play` then send AES
+voice to the sink only after a PI header selects our key; a missing PI or another key ID is dropped. Motorola BP
+encrypts packet data; Anytone BP and AES block it because they have no packet-data form. `hotspotSplit` / `hotspotSfr`
+preserve a PI header;
 the legacy simplex hotspot accepts and drops one as its documented non-privacy-capable behavior.
 
 | Config | Result |
 |---|---|
-| `PrivacyControl.cfg` (current C) | violates `AllContentCovered` in 13 states: basic privacy sends a talker-alias LC clear |
-| `PrivacyFixed.cfg` (suppress alias and GPS on every encrypted channel) | holds, 10,659 generated / 1,176 distinct states |
-| `PrivacyKnownAnswer.cfg` | violates `NoWrongAudio` in 276 generated / 131 distinct states by playing AES after a lost PI header |
+| `PrivacyControl.cfg` (current C) | violates `AllContentCovered`: basic privacy sends a talker-alias LC clear |
+| `PrivacyFixed.cfg` (suppress alias and GPS on every encrypted channel) | holds, 300,057 generated / 24,990 distinct states |
+| `PrivacyKnownAnswer.cfg` | violates `NoWrongAudio` by playing protected voice without a usable key |
+| `PrivacyLateKnownAnswer.cfg` | violates `LateEntryPair` by opening on the first voice burst |
+| `PrivacyResumeKnownAnswer.cfg` | violates `ResumeKeepsPi` by dropping the PI state when the same encrypted LC resumes |
 
 The control counterexample is present in C. An uncommitted host probe drove `dmr_call.c` through the simulated modem
 and decoded its transmitted embedded LCs:
@@ -384,8 +389,9 @@ The common header comes from TS 102 361-1 V2.7.1 figure 7.1 and §9.3.10.
 | Vector kind | Passing | Coverage |
 |---|---:|---|
 | `lc_pack`, `lc_unpack` | 1,024 each | Both call types, random and boundary IDs, all standardized service option combinations |
+| `lc_is_voice` | 256 | Every first octet; PF and R vary independently of all six FLCO bits |
 | `ta_encode` | 452 | Every length from empty to capacity for 7-bit and ISO 8-bit, including the C encoder's ISO fallback selectors |
-| `ta_push` | 1,584 | All four wire formats and every length, including multibyte text, reverse order and every single missing PDU |
+| `ta_push` | 1,583 | All four wire formats and every length, including multibyte text, reverse order and every single missing PDU |
 | `gps_encode`, `gps_decode` | 640, 568 | All eight error codes, signed random points across the full range, wire extrema and out-of-range encoder inputs |
 
 The voice model clears PF, FID and reserved bits for standardized PDUs. Privacy is undefined here, and the model sets
@@ -417,14 +423,15 @@ Position error code 7 may indicate a failed fix under §7.2.15. The model still 
 The same rejection at codes 0–6 is not explained by that note. In all, 30 `ta_push_finding` and eight
 `gps_decode_finding` vectors disagree, including the code 7 policy case.
 
-The normal gate agrees on 16,604 vectors (5,292 for this lane). Changing Lean's GPS opcode from 8 to 9 makes 1,208
-vectors disagree. `mutants/lc.tsv` checks nine mistakes across all six C entry points, with no survivors.
+The complete gate agrees on 146,572 vectors (5,547 for this lane). Changing Lean's GPS opcode from 8 to 9 makes 1,208
+vectors disagree. `mutants/lc.tsv` checks ten mistakes across all seven C entry points, with no survivors.
 
 ## Call receive
 
 [CallRx.tla](tla/CallRx.tla) models `dmr_call_poll`, `handle_event`, `rx_burst`, `rx_header_lc`, `rx_lc`,
-`rx_late_entry`, `rx_embedded`, and `rx_end` in [dmr_call.c](../core/dmr/call/dmr_call.c). It follows one color code
-and timeslot, with ordered burst opportunities 60 ms apart. The modem reports a complete LC at F only if this
+`rx_late_entry`, `rx_embedded`, `rx_end`, `cc_known`, `ts_known`, `le_reset`, and the receive/reply timer helpers in
+[dmr_call.c](../core/dmr/call/dmr_call.c). It follows one color code and timeslot, with ordered burst opportunities
+60 ms apart. The modem reports a complete LC at F only if this
 superframe's B–E fragments arrived. The core never calls `dmr_emb_rx_push` or `dmr_emb_lc_decode_bits` on this path.
 The hotspot host path that calls the software reassembler is covered by `EmbRx.tla`.
 
@@ -439,12 +446,19 @@ base-station outbound data header followed by seven rate-1/2 blocks (TS 102 361-
 | `CallRx.cfg` | `NewOverIdentity` fails. Alpha's F arrives, Alpha's terminator and Bravo's header are lost, then Bravo's A arrives with Alpha still shown. |
 | `CallRxData.cfg` | `DataEnds` fails. Data header replaces the next A, but Alpha stays open. |
 | `CallRxDataFade.cfg` | `FadeBound` fails on the same trace at 420 ms after F. The sixth data block refreshes the voice timeout. |
-| `CallRxGapFixed.cfg` | Pass, 5,744 distinct states. Reacquire after a missing slot that could have carried a new header. |
-| `CallRxTimeoutFixed.cfg` | Pass, 3,593 distinct states. Same rule when the previous sender stops without a terminator. |
+| `CallRxGapFixed.cfg` | Pass, 10,901 distinct states. Reacquire after a missing slot that could have carried a new header. |
+| `CallRxTimeoutFixed.cfg` | Pass, 8,229 distinct states. Same rule when the previous sender stops without a terminator. |
 | `CallRxDataFixed.cfg` | Pass, 23 distinct states. Treat the outbound data sync as end of voice. |
 | `CallRxControl.cfg` | Pass, 24 distinct states. No losses, stock receiver. |
-| `CallRxHandoff.cfg` | Pass, 1,237 distinct states. Headerless source change at a superframe boundary on a continuous downlink. |
+| `CallRxHandoff.cfg` | Pass, 1,251 distinct states. Headerless source change at a superframe boundary on a continuous downlink. |
 | `CallRxEarly.cfg` | Known-answer failure. Report the LC on B rather than F. With the header lost and only B's fragment received, `LateEntryEvidence` fails. |
+| `CallRxTimersControl.cfg` | Pass, 19 distinct states. Fade closes at the configured boundary and a reply is active strictly before its group/private deadline. |
+| `CallRxTimersKnownAnswer.cfg` | `FadeBound` fails at state 15 when `elapsed` uses `>` instead of `>=`. |
+| `CallRxReplyKnownAnswer.cfg` | `ReplyTimer` fails when `before` keeps the reply active at its deadline. |
+
+The fade, resume, and reply windows are RadioFoundry policy, not ETSI timer values. ETSI TS 102 361-2 §5.2.1.1
+defines call hangtime but does not set these MS-local values. The fixed receive configs remain the reference behavior
+for the landed lost-header/data-sync deviations; the timer control uses current C behavior.
 
 ### Call admission and digital monitor
 
@@ -462,7 +476,7 @@ group or individual match. Partitioned addressing is not implemented and is outs
 |---|---|
 | `CallRxFilterControl.cfg` | Pass, 64 distinct states. Current C follows the non-partitioned scheme. |
 | `CallRxFilterAllBroken.cfg` | Known-answer `AddressedPlays` failure at state 34: rejecting `0xFFFFFF` violates non-partitioned All-ID admission. |
-| `CallRxMonitorControl.cfg` | Pass, 48 distinct states. Widening the filter starts the current unlisted group call. |
+| `CallRxMonitorControl.cfg` | Pass, 56 distinct states. Widening the filter starts the current unlisted group call. |
 | `CallRxFilterBroken.cfg` | Known-answer failure in 10 states: bypassing admission plays an unlisted group. |
 
 The monitor rule is RadioFoundry policy; ETSI defines the addresses but not the UI control that widens reception.
