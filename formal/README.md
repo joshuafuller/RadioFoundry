@@ -1074,6 +1074,52 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir ../../build/formal/tlc-T3AccessUdtControl -config T3AccessUdtControl.cfg T3Access
 ```
 
+## Radio DMR glue
+
+`RadioGlue.tla` extends the existing call, channel-access, packet-data and Tier III models across their
+`radio_sm.c` boundary. The engines supply abstract tune, send, grant and timer actions. The glue model applies those
+actions to the selected logical channel, call-stack data source and radio keying state. It follows the named high-value
+glue paths for Tier III retune/follow/access and fallback, conventional and Tier III data admission, emergency,
+stun/kill, ALS, polls and their protocol timers. The complete function list is under `RADIO-GLUE` in
+`COVERAGE.md`.
+
+The invariants require a committed burst list to stay on its assigned channel until completion, voice to key only
+after an applicable payload grant, conventional data to wait for channel clearance, Tier III data and UDT to use the
+matching granted bearer, kill to stop DMR, ALS to remain bound to its caller and timer, and an emergency cancel to
+address the alarm accepted on the current system. The color-code selection also checks the implemented channel,
+confirmed-TSCC, system precedence. Fallback timing is RadioFoundry policy, so that property checks the configured
+timer gate rather than claiming an ETSI interval.
+
+| Config | TLC result |
+|---|---|
+| `RadioGlueControl.cfg` | `StunBlocksPending` fails in three states. The current engine/glue composition transmits a user status request that was pending when stun arrived. |
+| `RadioGlueFixed.cfg` | Pass, 65 distinct states. Cancel the pending user service when stun takes effect; all 15 glue scenarios hold. |
+| `RadioGlueKnownAnswer.cfg` | Known answer. Retune before a committed list completes; `SendChannelStable` fails in three states. |
+
+The control failure is the existing Tier III stun finding, now carried through the radio boundary. TS 102 361-4
+6.4.9.0 says that after stun the MS “may not request nor receive any user initiated services” on that network.
+`formal/probes/t3_stun_pending_access.c` still fails against the current C:
+
+```text
+PROBE stun-pending-access: stunned=1 stun_ack=1 user_status_after_stun=1
+FAIL: stunned MS transmitted a pending user service request
+```
+
+No new deviation was found. UI state, settings serialization, target-selection policy, application payload handling,
+SFR role lifecycle and AMBE tone content do not choose an ETSI air bit or state transition here and remain explicitly
+low value or out of scope in `COVERAGE.md`. The model assumes the normalized engine actions proved by the neighboring
+models; it does not re-prove PDU bits, modem retune latency, RF timing or interoperability.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-RadioGlueControl -config RadioGlueControl.cfg RadioGlue
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-RadioGlueFixed -config RadioGlueFixed.cfg RadioGlue
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-RadioGlueKnownAnswer -config RadioGlueKnownAnswer.cfg RadioGlue
+```
+
 ## Hotspot network stream
 
 [`HotspotNet.tla`](tla/HotspotNet.tla) follows `mmdvm_frame`, `dmr_data`, and the ACK/NAK dispatch, split

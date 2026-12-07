@@ -48,6 +48,7 @@ named functions; an `In progress` row credits none.
 | `T3-CALLS` | `tla/T3Calls.tla` with call and supplementary-service control/fixed/known-answer configs |
 | `SFR-ROLE` | `tla/StandaloneSfr.tla` with its control, hang, collision, and mutant configs |
 | `MODEM` | `tla/ModemContract.tla` with its control/fixed/known-answer configs and `probes/modem_rc_tap_collision.c` |
+| `RADIO-GLUE` | `tla/RadioGlue.tla` with `RadioGlueControl.cfg`, `RadioGlueFixed.cfg`, `RadioGlueKnownAnswer.cfg`, and `probes/t3_stun_pending_access.c` |
 
 ## Summary
 
@@ -64,9 +65,9 @@ if any uncovered high-value function in it decides an on-air bit or an ETSI stat
 | BS outbound, SFR, and slot epoch | 89 | 11 | 78 | REMAINING | `HOT-NET`, `HOT-UP`, `BS-OUT`, and `SFR-ROLE` cover the named paths; runner scheduling and slot-epoch decisions remain. |
 | Tier III | 170 | 55 | 115 | REMAINING | `T3-PDU`, `T3-ACCESS`, `T3-CALLS`, and `T3-SUPL` cover the named paths; channel-plan, system, hunting, voting, and data-lifecycle decisions remain. |
 | Hotspot and MMDVM | 166 | 17 | 149 | REMAINING | `TRELLIS`, `HOT-NET`, `HOT-UP`, and `BS-OUT` cover the named air paths; frame conversion and split scheduling still decide ETSI bits/timing. |
-| Radio DMR glue | 99 | 14 | 85 | REMAINING | `CHANNEL` and `SFR-ROLE` cover the named paths; DMR/Tier III data, emergency, denial, and timer glue still drives ETSI transitions. |
+| Radio DMR glue | 99 | 60 | 39 | PROVED | `CHANNEL`, `SFR-ROLE`, and `RADIO-GLUE`; the remaining 39 functions are product selection/lifecycle or low-value UI, persistence, formatting and application handoff. |
 | Modem DMR engines | 236 | 3 | 233 | REMAINING | `TX-LC` and `MODEM` establish the bounded event contract, but receive classification, LC freshness, slot/CC/RC state, and BS emission remain beyond that contract. |
-| **Total** | **1,331** | **320** | **1,011** |  |  |
+| **Total** | **1,331** | **366** | **965** |  |  |
 
 The total includes all 170 Tier III names in the function map. Local helpers are functions too; a public caller's proof
 does not make them disappear from the denominator.
@@ -85,6 +86,7 @@ an on-air bit or ETSI state transition.
 | OUT OF SCOPE | TS 102 361-2 wide-area timing and TS 102 361-4 facilities absent from RadioFoundry | The scope is existing RadioFoundry code. No model is required for an unimplemented optional feature unless implemented code depends on it. |
 | OUT OF SCOPE | Partitioned All-MS/All-talkgroup addressing | RadioFoundry implements the non-partitioned Annex A scheme; partitioned All-ID addressing is not selected or implemented. |
 | OUT OF SCOPE | Proprietary privacy transforms and the clear Talker Alias/GPS policy | ETSI specifies PI transport and privacy indication, which `PRIVACY` covers. Cipher formats and the owner's clear-metadata policy are not ETSI requirements. |
+| OUT OF SCOPE | Radio target selection, position sources, in-band tones, SFR role lifecycle, and application delivery | These choose product content or ownership before/after the DMR bearer. `CHANNEL`, `LC`, `PRIVACY`, `SFR-ROLE`, and `RADIO-GLUE` cover the resulting ETSI channel, fields and transitions. |
 | LOW VALUE | UI/view updates, statistics/counters, printing/diagnostics, pure getters/setters, formatting, and configuration/persistence glue with no air-interface effect | These do not choose an on-air bit or an ETSI state transition. |
 
 ## Remaining high-value rows
@@ -96,7 +98,6 @@ an on-air bit or ETSI state transition.
 | BS outbound, SFR, and slot epoch | Remaining BS field generation, SFR runner ownership/timing, gap fill, echo filtering, framing conversion, and slot-epoch tracking | 361-1 4.5, 5.1.1-5.1.2, 7.1.3-7.1.4, 9.1; 361-2 5.1-5.2 |
 | Tier III | Channel-plan lookup, system/auth/backoff helpers, hunt/vote state, and the unmodeled parts of supplementary and packet-data lifecycle | 361-4 6.2-6.6, Annex C-D |
 | Hotspot and MMDVM | Rate 1/2 and Rate 1 frame conversion, uplink close/loss behavior, and split slot-clock/schedule/framing decisions | 361-1 5.1, 7.1, 9.1, B.1-B.2; 361-2 5.2 |
-| Radio DMR glue | Tier III retune/follow/access, conventional and packet-data transmit admission, emergency/stun/kill handling, and protocol timers | 361-1 5.1, 8.2, 9.2; 361-2 5.2-6.1; 361-3 5-6; 361-4 6.3-6.6 |
 | Modem DMR engines | Receive decoding/classification, LC freshness, slot/color-code/RC tracking, TX/listen ordering beyond the bounded contract, and BS slot emission | 361-1 4.5, 5.1, 6.4, 7.1, 9.1-9.3 |
 
 ## Function map
@@ -254,12 +255,17 @@ of scope.
 
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
-| `core/radio/radio_sfr.c` | `radio_sfr_start`, `radio_sfr_channel`, `radio_sfr_user`, `on_event`, `radio_sfr_stop`, `radio_sfr_poll` | 6 | SFR role/configuration is Product; carried bursts use 361-1 5.1 | Partial, 1 covered: `radio_sfr_user` by `SFR-ROLE` |
+| `core/radio/radio_sfr.c` | `radio_sfr_user` | 1 | SFR user role; carried bursts use 361-1 5.1 | Yes: `SFR-ROLE` |
+| `core/radio/radio_sfr.c` | `radio_sfr_start`, `radio_sfr_channel`, `on_event`, `radio_sfr_stop`, `radio_sfr_poll` | 5 | SFR runner ownership and view lifecycle are Product | OUT OF SCOPE: they select/observe the product role; `SFR-ROLE` proves the resulting air state |
 | `core/radio/radio_sm.c` | `load_channel`, `enter_vfo`, `leave_vfo`, `dmr_load_channel`, `dmr_configure`, `dmr_set_manual`, `dmr_set_timeslot`, `dmr_cc_request`, `mode_request`, `monitor_request` | 10 | 361-1 5.1.4/7.1.1/9.3.1; 361-2 5.2.1.1/7.1.1; UI lifetime is Product | Yes: `CHANNEL` |
-| `core/radio/radio_sm.c` | `t3_rx_sleep`, `t3_retune`, `t3_tune`, `t3_send`, `t3_tap`, `t3_monitor`, `t3_begin`, `t3_start`, `t3_leave`, `t3_off`, `t3_channel`, `t3_to_fallback`, `t3_fallback_tick`, `t3_request`, `t3_ptt_down`, `t3_ptt_up`, `t3_als_tick`, `t3_tick` | 18 | 361-4 6.3, 6.4.7, 6.6.2-6.6.3 | No: `T3-CALLS` stops at the `t3_ms` boundary and does not cover this radio glue by name |
+| `core/radio/radio_sm.c` | `t3_rx_sleep`, `t3_retune`, `t3_tune`, `t3_send`, `t3_tap`, `t3_monitor`, `t3_begin`, `t3_start`, `t3_leave`, `t3_off`, `t3_channel`, `t3_to_fallback`, `t3_fallback_tick`, `t3_request`, `t3_ptt_down`, `t3_ptt_up`, `t3_als_tick`, `t3_tick` | 18 | 361-4 6.3, 6.4.7, 6.6.2-6.6.3 | Yes: `RADIO-GLUE` |
 | `core/radio/radio_sm.c` | `dmr_reconfigure`, `dmr_begin`, `dmr_end` | 3 | 361-1 5.1.4 logical-channel selection; call-engine lifecycle is Product | Yes: `CHANNEL` |
-| `core/radio/radio_sm.c` | `split_dmr`, `dmr_tx_phase`, `sfr_repeats_now`, `sfr_rpt_begin`, `sfr_rpt_end`, `sfr_rpt_wait`, `dmr_reconfigure_sfr`, `dmr_gps_tx`, `dmr_publish`, `dmr_follow`, `one_shot_start`, `one_shot_end`, `one_shot_follow`, `sig_air_dmr`, `dmr_ptt_down`, `data_next`, `data_done`, `data_rx`, `data_deny`, `data_can_send`, `data_send`, `data_t3_start`, `data_t3_fail`, `data_t3_sms`, `data_t3_tick`, `data_tx_start`, `data_channel_clear`, `data_position`, `data_in_rx_group`, `data_init`, `data_tick`, `emergency_init`, `emergency_tick`, `t3_send_next`, `t3_send_done`, `t3_publish`, `t3_poll`, `t3_sd_inbox`, `t3_keep_stun`, `t3_keep_kill`, `t3_emergency_tick`, `dmr_privacy_request` | 42 | 361-1 5.1/8.2/9.2; 361-2 5.2/5.4/7.2; 361-3 5-6; 361-4 6.4-6.6; remaining policy is Product | No |
-| `core/radio/radio_sm.c` | `dmr_deny_reason`, `own_position`, `copy_call`, `same_dmr_target`, `data_kv_load`, `data_save_settings`, `data_own_position`, `t3_count8`, `t3_chan_cc`, `t3_send_refused`, `t3_base_talk_id`, `t3_talk_id`, `t3_stun_word`, `t3_dial`, `t3_poll_tick`, `t3_stop`, `t3_deny`, `t3_why_now`, `sfr_rpt_tick`, `t3_kv_retry` | 20 | 361-1 5.1/8.2; 361-3 5-6; 361-4 6.3-6.6; DMR/Tier III identity, timer, persistence, and denial policy | No |
+| `core/radio/radio_sm.c` | `dmr_tx_phase`, `dmr_follow`, `dmr_ptt_down`, `data_next`, `data_done`, `data_rx`, `data_deny`, `data_can_send`, `data_send`, `data_t3_start`, `data_t3_fail`, `data_t3_sms`, `data_t3_tick`, `data_tx_start`, `data_channel_clear`, `data_in_rx_group`, `data_tick`, `emergency_tick`, `t3_send_next`, `t3_send_done`, `t3_poll`, `t3_keep_stun`, `t3_keep_kill`, `t3_emergency_tick` | 24 | 361-1 5.1/8.2/9.2; 361-3 5-6; 361-4 6.4-6.6 | Yes: `RADIO-GLUE` |
+| `core/radio/radio_sm.c` | `sfr_repeats_now`, `sfr_rpt_begin`, `sfr_rpt_end`, `sfr_rpt_wait`, `dmr_reconfigure_sfr`, `dmr_gps_tx`, `one_shot_start`, `one_shot_end`, `one_shot_follow`, `sig_air_dmr`, `data_position`, `dmr_privacy_request` | 12 | Product SFR ownership, target/position/privacy selection and AMBE tone content | OUT OF SCOPE: `SFR-ROLE`, `LC`, `PRIVACY`, and `RADIO-GLUE` prove the resulting bearer state and fields |
+| `core/radio/radio_sm.c` | `split_dmr`, `dmr_publish`, `data_init`, `emergency_init`, `t3_publish`, `t3_sd_inbox` | 6 | Configuration, view and application handoff with no air-interface decision | LOW VALUE |
+| `core/radio/radio_sm.c` | `t3_chan_cc`, `t3_send_refused`, `t3_poll_tick`, `t3_stop` | 4 | 361-4 6.3-6.6 channel, send-result and timer decisions | Yes: `RADIO-GLUE` |
+| `core/radio/radio_sm.c` | `own_position`, `same_dmr_target`, `data_own_position`, `t3_base_talk_id`, `t3_talk_id`, `t3_dial`, `sfr_rpt_tick` | 7 | Product position/target selection and SFR role lifecycle | OUT OF SCOPE: ETSI begins at the selected address/content and DMR bearer |
+| `core/radio/radio_sm.c` | `dmr_deny_reason`, `copy_call`, `data_kv_load`, `data_save_settings`, `t3_count8`, `t3_stun_word`, `t3_deny`, `t3_why_now`, `t3_kv_retry` | 9 | UI reason mapping, view/statistics and persistence/configuration glue | LOW VALUE |
 
 ### Modem DMR engines
 
@@ -286,7 +292,7 @@ current file. “No test” is deliberate only for the two owner decisions.
 | Finding | Clause or governing rule | Counterexample artifact | Failing host test | Fix branch and commits |
 |---|---|---|---|---|
 | Tier III grant match | 361-4 6.6.1.5.1, 6.6.2.2.x | [`T3CallsControl.cfg`](tla/T3CallsControl.cfg) | `tests/host/t3AccessTest.c:779` at `fc7c8dfc4`; 1 failure in 8,690 checks | `fix/dmr-t3-grant-match`: test `fc7c8dfc4`, fix `2a165b617` |
-| Tier III stun blocks pending user TX | 361-4 6.4.9.0 | [`T3CallsSuplControl.cfg`](tla/T3CallsSuplControl.cfg), [`t3_stun_pending_access.c`](probes/t3_stun_pending_access.c) | `tests/host/t3AccessTest.c:1325,1327` at `a898300ea` | `fix/dmr-t3-grant-match`: test `a898300ea`, fix `aa4a10ba8` |
+| Tier III stun blocks pending user TX | 361-4 6.4.9.0 | [`T3CallsSuplControl.cfg`](tla/T3CallsSuplControl.cfg), [`RadioGlueControl.cfg`](tla/RadioGlueControl.cfg), [`t3_stun_pending_access.c`](probes/t3_stun_pending_access.c) | `tests/host/t3AccessTest.c:1325,1327` at `a898300ea` | `fix/dmr-t3-grant-match`: test `a898300ea`, fix `aa4a10ba8` |
 | SFR embedded LC owner | 361-1 7.1.3.0; 361-2 5.1.1.2 | [`StandaloneSfrCollision.cfg`](tla/StandaloneSfrCollision.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | `tests/host/sfrTest.c:264` at `063882e2a` (`testEngineEmbeddedOwner`) | `fix/dmr-sfr-hang-and-owner`: test `063882e2a`, fix `f05834e84` |
 | SFR hang uses Idle instead of Terminator-with-LC | 361-2 5.1.1.3; 361-1 G.2.2 | [`StandaloneSfrHang.cfg`](tla/StandaloneSfrHang.cfg), [`sfr_repeater_deviations.c`](probes/sfr_repeater_deviations.c) | No test; documented deliberate deviation in [`docs/spec/sfr.md`](../docs/spec/sfr.md) | Owner decision; no fix branch or commit |
 | Data response at Rate 3/4 accepted | 361-1 8.2.2.3, 9.2.5 | [`response_rate34.c`](probes/response_rate34.c), `DATA-PDU` bad-response vector | `tests/host/dmrDataTest.c:560` at `b5ca0a68f` | `fix/dmr-response-rate`: test `b5ca0a68f`, fix `8b8aacfba` |

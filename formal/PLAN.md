@@ -40,6 +40,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, then the modem driver contracts.
 | 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
 | 24 | Soft BPTC/combining and remaining LC/FEC helpers | Lean + C | 361-1 4.5, 6.4.2, 9.1.2-9.1.3, B.1.1, B.2.3, B.3.7-B.3.8, B.3.12, B.4.1 | `dmrSoftBptc.c`, `dmrSoftComb.c`, `dmrCach.c`, `dmrFec.c`, `dmr_lc.c` | high | low | done: all 27 functions covered; combiner output is unverified, callers keep the chip CRC verdict, and downstream CRC gates use (contract note, not a finding) |
+| 25 | Radio DMR glue remaining paths | TLA+ | 361-1 5.1/5.2/8.2/9.2; 361-3 5-6; 361-4 6.3-6.6 | `radio_sm.c` retune, follow, access, data, emergency and timers | high | medium | done: 46 more functions covered; existing pending-access stun finding reproduced at the radio boundary; no new deviation |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles and data PDUs.
 
@@ -79,3 +80,4 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-3 6 short data (defined, raw) | yes (DPF defined/raw short); status/precoded not found | TLA+ Defined Data text path, responses, retries and reassembly |
 | 361-3 Annex C IPv6 over DMR | not found (IPv6 only in PPP) | - |
 | 361-4 Tier III | yes (core/dmr/trunk, about 1,200 references) | partial (random access, call grants/return, power save/voting, supplementary services and UDT ownership; pending access after stun is C confirmed; PDU encoding is covered above) |
+| 361-4 6.3-6.6 radio integration | yes (`radio_sm.c` Tier III tune/send/follow, packet data, ALS, stun/kill and emergency) | yes for the engine-to-radio glue (`RadioGlue.tla`); the existing pending-access stun deviation remains C confirmed |
