@@ -374,7 +374,23 @@ The gate compares both payloads on all 168,505 decoder inputs, checks single-bit
 shared decoder's distance to Lean's minimum distance on the two- and three-dibit samples. The harness also
 re-encodes the chosen path to check that its distance matches the returned metric. Recovery counts and first
 wrong vectors are in `build/formal/trellis.txt`. `formal/mutate.sh formal/mutants/trellis.tsv` killed all nine
-mutants, including the hotspot `DIBIT_LEVEL` distance switch.
+Rate 3/4 mutants, including the hotspot `DIBIT_LEVEL` distance switch, and all five frame-conversion mutants.
+
+## Hotspot Rate 1/2 and Rate 1 frame conversion
+
+`DmrFec/Trellis.lean` now composes the existing BPTC(196,96) model for Rate 1/2 and models the Rate 1 mapping in
+TS 102 361-1 V2.7.1 B.2.5 table B.10B. `rate1_bit_order` checks every one of the 192 payload positions and the four
+zero pad positions; `rate1_roundtrip` checks every single-bit basis vector. B.1.1 requires the 96 Rate 1/2 information
+bits plus four zero reserved bits before its row/column codes. B.2.5 requires 192 Rate 1 bits with four zero pad bits
+between the two 96-bit halves.
+
+The `data12_frame`/`data1_frame` vectors call `dmrDataBurstToFrame`, extract all 196 information bits around the
+68-bit center, and compare them with Lean. The `data12_decode`/`data1_decode` vectors build that exact information
+field and call `dmrDataFrameToBurst`. Each direction covers 503 payloads per rate: zero, all ones, and 501 seeded
+random values. All 2,012 new rows agree; the complete gate agrees on 148,328 vectors. The added mutants move the
+Rate 1 pad boundary, move the decoder boundary, reject each public payload length, and shift the Rate 1/2 codeword.
+The proof ends at the 196 information bits. Slot type and sync are already covered by `FEC-FIELDS`; RF timing and
+interoperability are not proved.
 
 ## LC PDUs, talker alias, GPS Info
 
@@ -1077,7 +1093,8 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
 ## Hotspot network stream
 
 [`HotspotNet.tla`](tla/HotspotNet.tla) follows `mmdvm_frame`, `dmr_data`, and the ACK/NAK dispatch, split
-`ext_frame`, `net_burst`, `tx_net_frame`, `tx_sched`, and `sched_commit`, and the per-slot queues, silence,
+`ext_frame`, `net_burst`, `tx_net_frame`, `tx_sched`, `sched_find`, `sched_commit`, `sched_expire`,
+`until_boundary`, `ts_of_counter`, `frame_emb`, and `tx_short_lc`, and the per-slot queues, silence,
 and timeout terminators in `bsOutboundPush` and `bsOutboundNext`. For the single-frequency repeater (SFR),
 it follows `alt_net_frame`, `sfrEngineNetBurst`, `sfrEngineOutboundSlot`, and `make_tx`. The SFR maps both
 data commands to one outbound stream. In split mode the call state is independent per slot. CACH AT and Short
@@ -1103,7 +1120,7 @@ not patched firmware. Numbers are distinct states.
 | Split buffer | `SplitTimeout`: `AirOrder`, timeout emits a local terminator partway through a silence superframe | `SplitTimeoutFixed` (68): finish at F before the local terminator |
 | SFR | `SfrExpiry`: `Termination`, silence/outbound idle and unkey without a terminator | `SfrExpiryFixed` (34): send EOT on expiry at a superframe boundary |
 | SFR | `SfrLc`: `WholeEmbedded`, Alpha's first A uses Bravo's LC already in `netLc` | `SfrLcFixed` (34): bind the LC with the queued voice stream |
-| Split scheduled | `Sched`: `TimelyTerm`, same-counter retransmission deletes the pending terminator | `SchedFixed` (62): keep the pending terminator |
+| Split scheduled | `Sched`: `TimelyTerm`, same-counter retransmission deletes the pending terminator | `SchedFixed` (78): keep the pending terminator; exact-counter and slot-parity invariants also hold |
 | Split buffer | `Full`: `TimelyTerm`, the full queue refuses Alpha's terminator but sets the repeat latch. A retry is ignored and Bravo's header takes the next available RF position. | `FullFixed` (118): record the terminator only after admission |
 
 The temporary probes in `splitDuplexTest.c` and `hotspotSfrTest.c` exercised unmodified C through the host frame
@@ -1128,9 +1145,16 @@ and a NAK on refusal. Scheduled TX instead has one vendor outcome per request (s
 The probe observed zero replies on a valid split header and one NAK 4 on a malformed one. SFR gave one
 ACK and one NAK 4, respectively.
 
-The scripts exercise bounded, ordered modem handoffs under loss, duplication, and delay. They use one
-60 ms opportunity per slot and abstract the driver's lookahead and key-up. In the scheduled case the first
-modeled counter is already inside the allowed window and one numbered TS1 or TS2 opportunity at a time
+The scheduled extension uses ALIGN's even-counter TS1 / odd-counter TS2 convention from `ts_of_counter`. Only the
+named slot advances at each 30 ms counter, and `ScheduledCounter` requires a queued burst to be committed at its
+requested counter rather than shifted. `HotspotNetSched.cfg` retains the current-C terminator-replacement violation
+in 51 states. `HotspotNetSchedFixed.cfg` holds through all 78 distinct states. `HotspotNetSchedKnown.cfg` deliberately
+takes the next same-slot counter early and violates `ScheduledCounter` after 21 generated states.
+
+The scripts exercise bounded, ordered modem handoffs under loss, duplication, and delay. Buffer mode uses one
+60 ms opportunity per slot. Scheduled mode uses the 30 ms aligned counter and advances only its named TS1 or TS2;
+both abstract the driver's lookahead and key-up. In the scheduled case the first modeled counter is already inside
+the allowed window and one numbered opportunity at a time
 is committed. The model does not cover arbitrary host reorderings, color codes, malformed RF, RF-priority
 cut-in, actual driver FIFO timing, lease or duty limits, or interoperability. Ordinary simplex is not a
 BS outbound and is not modeled.
@@ -1138,7 +1162,11 @@ BS outbound and is not modeled.
 ```sh
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
-  -metadir build/formal/tlc-HotspotNetControl -config HotspotNetControl.cfg HotspotNet
+  -metadir ../../build/formal/tlc-HotspotNetControl -config HotspotNetControl.cfg HotspotNet
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-HotspotNetSchedFixed -config HotspotNetSchedFixed.cfg HotspotNet
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-HotspotNetSchedKnown -config HotspotNetSchedKnown.cfg HotspotNet
 ```
 
 ## Split-duplex BS outbound
@@ -1193,7 +1221,9 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
 ## Hotspot RF uplink
 
 [`HotspotUplink.tla`](tla/HotspotUplink.tla) starts with RF calls and switches only the firmware transducer: the
-split-duplex `hotspotUplinkBurst` path, SFR on this branch, or SFR from `fix/dmr-hotspot-combined`. It covers a clean
+split-duplex `hotspotUplinkBurst` path, SFR on this branch, or SFR from `fix/dmr-hotspot-combined`. The split path
+maps `hotspotUplinkReset`, `hotspotUplinkLcIsVoice`, `callOpen`, `callClose`, `hotspotUplinkLost`,
+`hotspotUplinkData`, and split `rx_lost`/`rx_voice`/`rx_burst`/`rx_poll`. It covers a clean
 call, a missed C, late entry, a new call before the old terminator, repeated and mismatched terminators, a lost call,
 and voice whose LC never becomes known. The split tracker is independent per slot in the C; one arbitrary slot is
 modeled because the two instances do not share call state.
@@ -1209,6 +1239,7 @@ split loss timers are RadioFoundry protocol rules (`sfr.md` §2 and `split-duple
 | `EmbeddedMatchesCall` | Voice embedded LC belongs to the announced call. Talker alias and GPS rotation are outside this model. |
 | `OneClosePerCall` | Every announced call has exactly one terminator or DMR_LOST, and an unannounced call has neither. |
 | `TimeoutWindow` | A timed DMR_LOST is after the mode's limit and by the next 60 ms poll. |
+| `DataHasAnchor` | A Rate 1/2, Rate 3/4, or Rate 1 block reaches the host only after a CRC-bearing burst opened the data stream, and not after the 400 ms local gap. |
 
 TLC explored the complete scripted state spaces below. `-continue` was used for the failing trunk configuration so
 all violations were retained, not only the first trace.
@@ -1219,6 +1250,7 @@ all violations were retained, not only the first trace.
 | `HotspotUplinkTrunk.cfg` | Fails `StreamFraming`, `VoiceOrder`, `OneClosePerCall` | 130 |
 | `HotspotUplinkTrunkClose.cfg` | Targeted `OneClosePerCall` failure | 54 |
 | `HotspotUplinkCombined.cfg` | Pass, `fix/dmr-hotspot-combined` behavior | 136 |
+| `HotspotUplinkData.cfg` | Pass, current data-anchor and gap behavior | 12 |
 
 The trunk failures were reproduced through the unmodified C with a temporary `hotspotSfrTest.c` probe, then the
 probe was removed. The host saw `H A B D E F T` when RF C was missed and `H F T` on late entry, rather than silence
@@ -1240,11 +1272,14 @@ Each invariant has a single known-broken configuration. A violation, not a parse
 | `HotspotUplinkMutantEmbedded.cfg` | Use the other call's LC | `EmbeddedMatchesCall` | 17 |
 | `HotspotUplinkMutantClose.cfg` | Emit a second close | `OneClosePerCall` | 18 |
 | `HotspotUplinkMutantTimeout.cfg` | Fire DMR_LOST at 120 ms | `TimeoutWindow` | 16 |
+| `HotspotUplinkMutantData.cfg` | Pass an unanchored Rate block | `DataHasAnchor` | 3 |
 
 ```sh
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir ../../build/formal/tlc-HotspotUplinkSplit -config HotspotUplinkSplit.cfg HotspotUplink
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-HotspotUplinkData -config HotspotUplinkData.cfg HotspotUplink
 ```
 
 ## Standalone SFR repeater and user roles

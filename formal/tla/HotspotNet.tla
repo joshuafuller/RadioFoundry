@@ -1,7 +1,8 @@
 ---- MODULE HotspotNet ----
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
-\* mmdvm_frame/dmr_data/ack/nak; hotspotSplit ext_frame, net_burst, tx_net_frame, tx_sched, sched_commit;
+\* mmdvm_frame/dmr_data/ack/nak; hotspotSplit ext_frame, net_burst, tx_net_frame, tx_sched, sched_find,
+\* sched_commit, sched_expire, until_boundary, ts_of_counter, frame_emb and tx_short_lc;
 \* bsOutboundPush/Next/RawSlot; hotspotSfr alt_net_frame, sfrRunner make_tx and sfrEngineNetBurst/OutboundSlot.
 \* A Tick is one 60 ms opportunity per logical slot, TS1 then TS2. Ordered driver handoff is the air boundary.
 \* The host supplies ordered calls with distinct header LCs. Scripted impairments are on the host side only.
@@ -35,8 +36,9 @@ Pair(s) == IF Mode = "sfr" THEN Call(s, 1) \o Wait(8) \o Call(s, 2)
 \* The same numbered slot is retried before its commit, then again after it has passed.
 Scheduled(s) ==
   LET p == <<H(1)>> \o [j \in 1..6 |-> V(1, 1, j - 1, FALSE)] \o <<T(1)>>
-      cmds == [j \in 1..8 |-> Cmd(s, [p[j] EXCEPT !.due = j])]
-  IN cmds \o (IF Faults THEN <<cmds[8]>> ELSE <<>>) \o Wait(8) \o <<cmds[8]>> \o Wait(12)
+      \* ALIGN numbers outbound TS1 even and TS2 odd; due is the fixed grid counter.
+      cmds == [j \in 1..8 |-> Cmd(s, [p[j] EXCEPT !.due = 2 * j - (IF s = 1 THEN 0 ELSE 1)])]
+  IN cmds \o (IF Faults THEN <<cmds[8]>> ELSE <<>>) \o Wait(16) \o <<cmds[8]>> \o Wait(12)
 
 Program(s, pick) ==
   CASE Scenario = "control" -> Pair(s) \o Send(Second(s), [None EXCEPT !.k = "bad"]) \o Wait(18)
@@ -184,7 +186,9 @@ Choice(b) ==
        [] b.open /\ Mode # "sfr" -> <<Silence(b), FALSE>>
        [] OTHER -> <<None, FALSE>>
 Load(b) == IF Mode # "sched" \/ tick + 1 > 16 THEN b
-           ELSE LET p == b.sched[tick + 1] IN
+           ELSE LET at == IF CrossWire THEN tick + 3 ELSE tick + 1
+                    p == b.sched[at]
+                IN
                 IF p.k = "-" THEN b ELSE [b EXCEPT !.q = Append(@, p), !.last = tick + 1]
 Air(b, p) == IF p.k # "V" \/ p.i # 0 THEN p ELSE
   [p EXCEPT !.emb = IF Mode = "sfr" /\ "sfrlc" \notin Repair /\ p.sf > 0 THEN HeaderLc(b.netLc)
@@ -214,11 +218,15 @@ Observe(v, p) ==
        !.started = IF p.k = "V" THEN TRUE ELSE IF p.k = "H" THEN FALSE ELSE @,
        !.heard = IF p.k = "H" THEN @ \cup {p.c} ELSE @,
        !.counts = IF p.k = "T" THEN [@ EXCEPT ![p.c] = @ + 1] ELSE @]
+SlotOfCounter(c) == IF c % 2 = 0 THEN 1 ELSE 2
 Produce ==
-  LET b == [s \in Slots |-> Load(o[s])]
+  LET active == SlotOfCounter(tick + 1)
+      b == [s \in Slots |-> IF Mode = "sched" /\ s # active THEN o[s] ELSE Load(o[s])]
       z == [s \in Slots |-> Choice(b[s])]
-  IN /\ o' = [s \in Slots |-> Play(b[s], z[s][1], z[s][2])]
-     /\ w' = [s \in Slots |-> Observe(w[s], Air(b[s], z[s][1]))]
+  IN /\ o' = [s \in Slots |-> IF Mode = "sched" /\ s # active THEN o[s]
+                              ELSE Play(b[s], z[s][1], z[s][2])]
+     /\ w' = [s \in Slots |-> IF Mode = "sched" /\ s # active THEN w[s]
+                              ELSE Observe(w[s], Air(b[s], z[s][1]))]
      /\ tick' = tick + 1
      /\ UNCHANGED <<n, last>>
 Done == step > Len(Program(target, variant))
@@ -247,8 +255,15 @@ TermOwner == \A s \in Slots : w[s].owner
 Termination == \A s \in Slots : \A c \in w[s].heard : w[s].counts[c] <= 1 /\ (Done => w[s].counts[c] = 1)
 \* TS 102 361-1 5.1.2.3: "in the burst immediately following the end of a voice superframe".
 \* The TX_SCHED contract also fixes the counter. Full/retry's terminator must be the host's, not later timeout fill.
-TimelyTerm == ((Scenario = "sched" /\ tick = 8) \/ (Scenario = "full" /\ tick = 17))
+TimelyTerm == ((Scenario = "sched" /\ tick = (IF target = 1 THEN 16 ELSE 15)) \/
+               (Scenario = "full" /\ tick = 17))
               => w[target].air.k = "T" /\ w[target].air.sf = 0
+\* TS 102 361-1 5.1.1/table 5.1: the aligned grid's even counter is outbound TS1, odd is TS2.
+ScheduledSlot == Mode # "sched" \/ \A s \in Slots :
+  w[s].air.due = 0 \/ SlotOfCounter(w[s].air.due) = s
+\* TX_SCHED fixes one numbered opportunity: commit it there or drop it, never shift it.
+ScheduledCounter == Mode # "sched" \/ tick = 0 \/
+  LET s == SlotOfCounter(tick) IN w[s].air.due = 0 \/ w[s].air.due = tick
 \* TS 102 361-1 5.1.1.1 table 5.1 pairs each logical channel with its own outbound slot.
 \* This excludes intentional CACH AT/short LC sharing. SFR maps both commands onto one logical stream.
 SlotIsolation == last.isolated

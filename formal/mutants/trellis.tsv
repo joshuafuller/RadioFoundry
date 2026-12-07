@@ -10,3 +10,8 @@ hotspot swaps first two tribit bits	core/hotspot/dmrDataFrame.c	(getBit(payload,
 hotspot second info half one dibit early	core/hotspot/dmrDataFrame.c	return (n < 98) ? n : (n + 68);	return (n < 98) ? n : (n + 66);
 hotspot traceback drops tribit low bit	core/hotspot/dmrDataFrame.c	setBit(payload, bit + 2, state & 1);	setBit(payload, bit + 2, state & 2);
 hotspot uses DIBIT_LEVEL distance	core/hotspot/dmrDataFrame.c	#if 1// Hamming distance	#if 0// Hamming distance
+rate 1 first padding bit starts early	core/hotspot/dmrDataFrame.c	if (i < 96)	if (i < 95)
+rate 1 decoder skips only three padding bits	core/hotspot/dmrDataFrame.c	getInfoBit(frame, (i < 96) ? i : (i + 4))	getInfoBit(frame, (i < 96) ? i : (i + 3))
+rate 1 public encoder rejects 24 octets	core/hotspot/dmrDataFrame.c	(burst->dataType == DMR_TYPE_RATE_1) && (burst->length == 24)	(burst->dataType == DMR_TYPE_RATE_1) && (burst->length == 23)
+rate 1/2 public encoder rejects 12 octets	core/hotspot/dmrDataFrame.c	(burst->length == 12) && (burst->dataType != DMR_TYPE_RATE_3_4)	(burst->length == 11) && (burst->dataType != DMR_TYPE_RATE_3_4)
+rate 1/2 public decoder shifts the codeword	core/hotspot/dmrDataFrame.c	dmrFecBptcDecode(frame, burst->payload);	dmrFecBptcDecode(frame + 1, burst->payload);

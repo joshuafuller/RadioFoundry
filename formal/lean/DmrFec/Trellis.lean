@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 The RadioFoundry Authors
-import DmrFec.Embedded
+import DmrFec.Bptc
 
 /-! TS 102 361-1 V2.7.1 B.2.4: 48 MSB-first tribits, an initial state of zero, and a zero flush tribit
 (figures B.7/B.8 and table B.6). The input tribit is the next state. -/
@@ -44,6 +44,36 @@ def trellisEncode (octets : List Nat) : List Nat := Id.run do
     enc := (enc.push a).push b
     state := next
   return trellisTxOrder.map fun i => enc[i]!
+
+/-! B.1.1 and B.2.5 use the same 196 information-bit positions as the trellis path. -/
+
+/-- B.1.1 Rate 1/2: BPTC(196,96), with all four reserved bits zero. -/
+def rate12Encode (octets : List Nat) : List Bool :=
+  bptcEncode (List.replicate 4 false) (bitsOfBytes octets)
+
+/-- B.2.5 table B.10B: 96 payload bits, four zero pad bits, then 96 payload bits. -/
+def rate1EncodeBits (bits : List Bool) : List Bool :=
+  bits.take 96 ++ List.replicate 4 false ++ bits.drop 96
+
+def rate1Encode (octets : List Nat) : List Bool := rate1EncodeBits (bitsOfBytes octets)
+
+def rate1Decode (info : List Bool) : List Bool := info.take 96 ++ info.drop 100
+
+private def basis (n i : Nat) : List Bool := (List.range n).map (· == i)
+
+/-- Every payload position has the table B.10B image, and all four pad positions stay zero. -/
+theorem rate1_bit_order :
+    (List.range 192).all (fun i =>
+      let encoded := rate1EncodeBits (basis 192 i)
+      encoded.length == 196 && encoded.count true == 1 &&
+        encoded.getD (if i < 96 then i else i + 4) false &&
+        (List.range 4).all (fun p => !encoded.getD (96 + p) false)) = true := by
+  native_decide
+
+theorem rate1_roundtrip :
+    (List.range 192).all (fun i =>
+      rate1Decode (rate1EncodeBits (basis 192 i)) == basis 192 i) = true := by
+  native_decide
 
 private def branch (state tribit : Nat) : Nat :=
   let (a, b) := trellisConstellation[trellisPoints[state]![tribit]!]!

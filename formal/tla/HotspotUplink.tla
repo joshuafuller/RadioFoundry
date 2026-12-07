@@ -1,7 +1,8 @@
 ---- MODULE HotspotUplink ----
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
-\* RF -> MMDVM host: hotspotUplinkBurst (split) and sfrUplinkBurst/sfrRunner/up_burst (SFR).
+\* RF -> MMDVM host: hotspotUplinkBurst, callOpen/callClose, hotspotUplinkLost and hotspotUplinkData (split),
+\* hotspotUplinkReset, hotspotSplit rx_lost/rx_voice/rx_burst/rx_poll, and sfrUplinkBurst/sfrRunner/up_burst (SFR).
 \* The RF program is the protocol input. Path/Firmware select only the implementation transducer.
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Path, Firmware, Scenarios, Mutant
@@ -13,6 +14,7 @@ H(c) == Evt("H", c, 0, TRUE, 0)
 V(c, i, known, dt) == Evt("V", c, i, known, dt)
 T(c) == Evt("T", c, 0, TRUE, 60)
 P == Evt("P", 0, 0, FALSE, 60)
+D(i, dt) == Evt("D", 0, i, FALSE, dt) \* 0 Idle, 1 CRC-bearing anchor, 2 data block
 VR(c) == [j \in 1..6 |-> V(c, j - 1, TRUE, 60)]
 Polls(n) == [j \in 1..n |-> P]
 
@@ -27,6 +29,7 @@ Program(s) ==
     [] s = "wrongTerm" -> <<H(1)>> \o VR(1) \o <<T(2)>>
     [] s = "lost" -> <<H(1), V(1, 0, TRUE, 60)>> \o Polls(10)
     [] s = "unknown" -> <<V(1, 0, FALSE, 0), V(1, 1, FALSE, 60)>> \o Polls(10)
+    [] s = "data" -> <<D(2, 0), D(0, 1), D(1, 1), D(2, 400), D(2, 401), D(1, 1), D(2, 400)>>
 
 Frame(k, c, i, at, since, fill, timed) ==
   [k |-> k, c |-> c, i |-> i, at |-> at, since |-> since, fill |-> fill, timed |-> timed]
@@ -39,7 +42,7 @@ Fill(c, first, stop, at) ==
   IN [j \in 1..n |-> FV(c, (first + j - 1) % 6, at, TRUE)]
 
 U0 == [open |-> FALSE, announced |-> FALSE, voiced |-> FALSE, call |-> 0,
-       last |-> 5, at |-> 0, held |-> FALSE]
+       last |-> 5, at |-> 0, held |-> FALSE, dataOpen |-> FALSE, dataAt |-> 0]
 Opened(u, c, at) == [u EXCEPT !.open = TRUE, !.announced = FALSE, !.voiced = FALSE,
                      !.call = c, !.last = 5, !.at = at, !.held = FALSE]
 Closed(u, at) == [u EXCEPT !.open = FALSE, !.announced = FALSE, !.voiced = FALSE,
@@ -127,7 +130,13 @@ SfrStep(u, e, at, fixed) ==
     [] e.k = "T" -> SfrTerm(u, e, at, fixed)
 
 FirmwareStep(u, e, at) ==
-  IF Path = "split" THEN SplitStep(u, e, at)
+  IF e.k = "D" THEN
+    IF e.i = 0 THEN Result(u, <<>>)
+    ELSE IF e.i = 2 /\ Mutant # "looseData" /\ (~u.dataOpen \/ at - u.dataAt > 400)
+         THEN Result([u EXCEPT !.dataOpen = FALSE], <<>>)
+         ELSE Result([u EXCEPT !.dataOpen = TRUE, !.dataAt = at],
+                     <<Frame("D", 0, e.i, at, 0, FALSE, FALSE)>>)
+  ELSE IF Path = "split" THEN SplitStep(u, e, at)
   ELSE SfrStep(u, e, at, Firmware = "combined")
 
 Mutate(fs, e, at) ==
@@ -139,7 +148,8 @@ Mutate(fs, e, at) ==
     [] OTHER -> fs
 
 W0 == [open |-> 0, phase |-> 0, voice |-> FALSE, framing |-> TRUE, order |-> TRUE,
-       embedded |-> TRUE, closes |-> [c \in Calls |-> 0], announced |-> {}, timeout |-> TRUE]
+       embedded |-> TRUE, closes |-> [c \in Calls |-> 0], announced |-> {}, timeout |-> TRUE,
+       dataOpen |-> FALSE, dataAnchored |-> TRUE]
 Observe(w, f) ==
   CASE f.k = "H" ->
        [w EXCEPT !.framing = @ /\ (w.open \in {0, f.c}),
@@ -162,6 +172,9 @@ Observe(w, f) ==
                  !.open = 0,
                  !.voice = FALSE,
                  !.phase = 0]
+    [] f.k = "D" ->
+       [w EXCEPT !.dataAnchored = @ /\ (f.i = 1 \/ w.dataOpen),
+                 !.dataOpen = TRUE]
 
 VARIABLES scenario, pos, clock, uplink, pending, watch
 vars == <<scenario, pos, clock, uplink, pending, watch>>
@@ -197,4 +210,6 @@ OneClosePerCall ==
   /\ (Done => \A c \in watch.announced : watch.closes[c] = 1)
 \* MMDVM 2.9, SFR 2, split-duplex 4.2/7: 300 ms SFR or 500 ms split, at the next 60 ms poll.
 TimeoutWindow == watch.timeout
+\* TS 102 361-1 8.2.2: data blocks follow a data header; C uses a CRC-bearing burst as its local noise guard.
+DataHasAnchor == watch.dataAnchored
 ====

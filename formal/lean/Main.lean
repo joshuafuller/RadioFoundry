@@ -208,6 +208,7 @@ def main : IO Unit := do
   -- B.2.4: 196 bits in air order, with a zero low nibble to finish the last hex octet.
   let packDibits (d : List Nat) := hexBytes ((List.range 25).map fun i =>
     ((d.drop (4 * i)).take 4 ++ (if i == 24 then [0, 0] else [])).foldl (fun a b => 4 * a + b) 0)
+  let packInfo (b : List Bool) := hexBytes (bytesOfBits (b ++ List.replicate 4 false))
   let mut trellisSeed := 1
   for i in List.range 503 do
     let (random, s) := randBytes trellisSeed 18
@@ -238,6 +239,20 @@ def main : IO Unit := do
           positions := j :: positions
           corrupted := corrupted.modify j fun old => old ^^^ (1 + rnd[2]! % 3)
         IO.println s!"trellis34_err{n} {packDibits corrupted.toList}{hexBytes m} {hex (trellisDistance corrupted)}"
+  -- B.1.1 and B.2.5 through the public hotspot frame conversion in both directions.
+  let mut frameSeed := 1
+  for i in List.range 503 do
+    let (r12, s1) := randBytes frameSeed 12
+    let (r1, s2) := randBytes s1 24
+    frameSeed := s2
+    let m12 := if i == 0 then List.replicate 12 0 else if i == 1 then List.replicate 12 255 else r12
+    let m1 := if i == 0 then List.replicate 24 0 else if i == 1 then List.replicate 24 255 else r1
+    let f12 := packInfo (rate12Encode m12)
+    let f1 := packInfo (rate1Encode m1)
+    IO.println s!"data12_frame {hexBytes m12} {f12}"
+    IO.println s!"data12_decode {f12} {hexBytes m12}"
+    IO.println s!"data1_frame {hexBytes m1} {f1}"
+    IO.println s!"data1_decode {f1} {hexBytes m1}"
   -- Full LC pack arguments: PF, call type selector (0 group, 1 unit), FID, options, destination, source.
   let mut lcSeed := seed
   for group in [true, false] do
