@@ -95,6 +95,10 @@ Within each row, every name is read as `file:function`. The count is the number 
 
 ### Conventional call, privacy, and emergency
 
+`CALL-RX` uses the non-partitioned scheme in TS 102 361-1 V2.7.1 Annex A: `0xFFFFFF` addresses every MS, and
+`0xFFFFF0` through `0xFFFFFE` remain ordinary configured IDs. Partitioned addressing is not implemented and is out
+of scope.
+
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
 | `core/dmr/call/dmr_call.c` | `on_event`, `rx_end`, `rx_lc`, `rx_late_entry`, `rx_embedded`, `rx_header_lc`, `cc_other`, `rx_burst`, `tx_terminate`, `tx_deny`, `repeater_up`, `voice_channel_busy`, `tx_put`, `tx_superframe_lc`, `tx_tail_hold`, `tx_fill`, `tx_start_voice`, `tx_wakeup`, `tx_rewake`, `tx_access`, `data_end`, `tx_start_data`, `tx_ptt_pressed`, `tx_ptt_released`, `tx_finished`, `tx_poll`, `rc_heard`, `handle_event`, `dmr_call_configure`, `dmr_call_ptt`, `dmr_call_poll`, `dmr_call_channel_clear`, `dmr_call_data_tx` | 33 | 361-1 5.1.2, 5.2, 6.4, 7.1.3; 361-2 5.1, 5.2, 6.1, 6.3 | Yes: `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `CHANNEL` |
@@ -272,10 +276,6 @@ These are implementation gaps already demonstrated by the existing formal work, 
 8. Tier III random access lacks required inhibited backoff, can cut short the last answer window, retains registration
    area after deregistration, can remain camped after unanswered registration, and can credit the wrong response
    (`T3Access*` failing configs; 361-4 6.2.1.1.6-7, 6.3.3.1, 6.4.6).
-9. Conventional call admission recognizes only unpartitioned All ID `0xFFFFFF`; partitioned All talkgroup and All unit
-   IDs `0xFFFFF0-0xFFFFFE` are rejected (`CallRxFilterControl.cfg`, `formal/probes/call_all_ids.c`; 361-1 Annex A
-   table A.1 and 361-2 5.3.2).
-
 ## Ranked proof gaps
 
 Value ranks traffic and user impact first, then bug likelihood, divided by expected proof effort. Parser and state

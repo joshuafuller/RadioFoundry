@@ -418,26 +418,20 @@ The same model now follows `group_listened`, `own_echo`, `rx_accept`, and `rx_re
 group, an unlisted group, a private call to this MS, and a recent repeater copy sourced by this MS. Digital monitor
 widens group and individual admission, then rechecks a call already identified as `RXC_OTHER`; it does not admit the
 recent own echo. TS 102 361-2 §§5.2.1, 5.2.2 and 5.3.2 supply the group, individual and all-call addressing rules.
-TS 102 361-1 Annex A table A.1 defines all 16 partitioned All talkgroup and All unit IDs from `0xFFFFF0` through
-`0xFFFFFF`.
+TS 102 361-1 V2.7.1 Annex A defines two mutually exclusive schemes. A system without partitioned addressing uses
+`0xFFFFFF` to address every MS. A partitioned system uses `0xFFFFF0` through `0xFFFFFF` for the respective
+partitions, and only one scheme may exist in a system. RadioFoundry implements the non-partitioned scheme:
+`0xFFFFFF` addresses every MS, while `0xFFFFF0` through `0xFFFFFE` are ordinary IDs admitted only by the normal
+group or individual match. Partitioned addressing is not implemented and is outside this model's scope.
 
 | Config | TLC result |
 |---|---|
-| `CallRxFilterControl.cfg` | `AddressedPlays` fails in 26 states: current C rejects group destination `0xFFFFF0`. |
-| `CallRxFilterFixed.cfg` | Pass, 56 distinct states. Accept the full Annex A All-ID range for group and individual LC. |
+| `CallRxFilterControl.cfg` | Pass, 64 distinct states. Current C follows the non-partitioned scheme. |
+| `CallRxFilterAllBroken.cfg` | Known-answer `AddressedPlays` failure at state 34: rejecting `0xFFFFFF` violates non-partitioned All-ID admission. |
 | `CallRxMonitorControl.cfg` | Pass, 48 distinct states. Widening the filter starts the current unlisted group call. |
 | `CallRxFilterBroken.cfg` | Known-answer failure in 10 states: bypassing admission plays an unlisted group. |
 
-The committed scratch probe [call_all_ids.c](probes/call_all_ids.c) calls the unmodified `rx_accept` path for both
-LC opcodes:
-
-```text
-group_fffff0=0 group_ffffff=1 unit_fffff0=0 unit_ffffff=1
-```
-
-Thus a partitioned all-call addressed to this MS is kept as `RXC_OTHER`, while the unpartitioned default is played.
-The fixed config is a model candidate, not a firmware change. The monitor rule is RadioFoundry policy; ETSI defines
-the addresses but not the UI control that widens reception.
+The monitor rule is RadioFoundry policy; ETSI defines the addresses but not the UI control that widens reception.
 
 The temporary `dmrCallTest` probes replayed both failures at the modem interface. After the lost terminator and
 header, the stack played three frames of private call `9997031 → 9997041` with `9997030 → TG 91` still shown.

@@ -7,14 +7,15 @@
 \* dmr_call.c does not call dmr_emb_rx_push or dmr_emb_lc_decode_bits. The software reassembler is on the hotspot host
 \* path (EmbRx.tla), not this path. No stale chip RAM, undetected bit errors, or out-of-order reports are injected.
 EXTENDS Naturals, Sequences
-CONSTANTS Scenario, Losses, FixGap, FixDataEnd, FixAllCall, BreakEarly, BreakAccept
+CONSTANTS Scenario, Losses, FixGap, FixDataEnd, BreakAllCall, BreakEarly, BreakAccept
 None == <<>>
 Alpha == <<9997030, 91, "group">>
 Bravo == IF Scenario = "handoff" THEN <<9997031, 91, "group">> ELSE <<9997031, 9997041, "private">>
 Charlie == <<9997032, 92, "group">>
 Echo == <<9997041, 91, "group">>
-AllAlt == <<9997033, 16777200, "group">> \* 0xFFFFF0, partitioned All talkgroup ID 0
-AllUnit == <<9997034, 16777200, "private">> \* same value in the All unit ID address space
+HighGroup == <<9997033, 16777200, "group">> \* 0xFFFFF0 is an ordinary ID in the non-partitioned scheme.
+AllGroup == <<9997034, 16777215, "group">>
+AllUnit == <<9997035, 16777215, "private">>
 Burst(k, lc, i) == [kind |-> k, lc |-> lc, idx |-> i]
 SF(lc) == [i \in 1..6 |-> Burst("voice", lc, i - 1)]
 H(lc) == Burst("header", lc, 0)
@@ -30,8 +31,9 @@ Air == <<H(Alpha)>> \o SF(Alpha) \o
          [] Scenario = "data" -> <<Burst("data head", None, 0)>> \o
                                  [i \in 1..7 |-> Burst("data block", None, 0)]
          [] Scenario = "filter" -> <<T(Alpha), H(Charlie)>> \o SF(Charlie) \o <<T(Charlie), H(Echo)>> \o
-                                    SF(Echo) \o <<T(Echo), H(AllAlt)>> \o SF(AllAlt) \o
-                                    <<T(AllAlt), H(AllUnit)>> \o SF(AllUnit) \o
+                                    SF(Echo) \o <<T(Echo), H(HighGroup)>> \o SF(HighGroup) \o
+                                    <<T(HighGroup), H(AllGroup)>> \o SF(AllGroup) \o
+                                    <<T(AllGroup), H(AllUnit)>> \o SF(AllUnit) \o
                                     <<T(AllUnit), H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
          [] Scenario = "monitor" -> <<T(Alpha), H(Charlie)>> \o SF(Charlie) \o <<T(Charlie)>>
          [] Scenario = "timeout" -> <<H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
@@ -52,10 +54,10 @@ CurrentEligible(lc, mon) == lc # None /\ lc # Echo /\
   IF lc[3] = "group" THEN mon \/ lc[2] \in {91, 16777215}
   ELSE mon \/ lc[2] \in {9997041, 16777215}
 RequiredEligible(lc, mon) == lc # None /\ lc # Echo /\
-  IF lc[3] = "group" THEN mon \/ lc[2] = 91 \/ lc[2] \in 16777200..16777215
-  ELSE mon \/ lc[2] = 9997041 \/ lc[2] \in 16777200..16777215
-FirmwareAccept(lc, mon) == BreakAccept \/
-  IF FixAllCall THEN RequiredEligible(lc, mon) ELSE CurrentEligible(lc, mon)
+  IF lc[3] = "group" THEN mon \/ lc[2] \in {91, 16777215}
+  ELSE mon \/ lc[2] \in {9997041, 16777215}
+FirmwareAccept(lc, mon) == BreakAccept \/ (CurrentEligible(lc, mon) /\
+  (~BreakAllCall \/ lc[2] # 16777215))
 
 Close(r) == [r EXCEPT !.lc = None, !.play = FALSE, !.le = NoLate]
 Take(r, lc, n) == [r EXCEPT !.lc = lc, !.play = FirmwareAccept(lc, monitor), !.last = n, !.le = NoLate]
@@ -142,7 +144,7 @@ DataEnds == (heard /\ At(t).kind = "data head") => rx.lc = None
 FadeBound == t - lastVoice >= Fade => rx.lc = None
 \* 361-2 5.2.1/5.2.2 addressing: only selected/listed group calls, all calls, and individual calls to this MS play.
 OnlyEligiblePlays == ~rx.play \/ RequiredEligible(rx.lc, monitor)
-\* 361-1 Annex A table A.1: every 0xFFFFF0-0xFFFFFF partitioned All talkgroup/unit ID addresses all MSs.
+\* 361-1 Annex A: in a non-partitioned system, only 0xFFFFFF addresses every MS.
 AddressedPlays == rx.lc = None \/ ~RequiredEligible(rx.lc, monitor) \/ rx.play
 \* Product digital-monitor behavior: widening the filter rechecks the current identified call without a retune.
 MonitorRechecks == Scenario # "monitor" \/ ~monitor \/ rx.lc = None \/ ~RequiredEligible(rx.lc, TRUE) \/ rx.play
