@@ -667,6 +667,43 @@ The five failing configs are check-of-the-check model faults. The stock C path m
 exercise found no new firmware defect. `TxEmbLc.tla` remains the proof of the modem copy/arm handoff. This model
 does not cover PI or RC signaling, modem internals, RF timing, or interoperability.
 
+## Reverse-channel transmitter interrupt
+
+[RcCease.tla](tla/RcCease.tla) follows `rc_heard`, `tx_fill`, `tx_terminate`, and `tx_finished` in
+[dmr_call.c](../core/dmr/call/dmr_call.c). It orders a valid cease against the queued A-F voice bursts, the
+terminator, held PTT, and a second call. The model checks that an accepted cease finishes at F, sends exactly one
+matching terminator, cannot resume the same over while PTT remains held, and cannot carry its confirmation or stop
+state into the next call.
+
+TS 102 361-2 V2.5.1 §6.3.4 says a Cease Transmission Command shall be obeyed regardless of configuration. Section
+6.3.5 requires the interrupting MS to send a standalone RC burst at least once, then wait for a Voice Terminator with
+LC before retrying. Sections 5.2.1.1, 5.2.2.1, and 5.2.1.3.3.6 require EOT after the whole last superframe through F,
+followed by its voice-channel-user Terminator with LC. TS 102 361-1 V2.7.1 §§5.1.2.3 and 6.4 define that terminating
+burst and the RC field/burst. The model treats either a command or an interruptible request as a cease already chosen
+for honoring; it does not model requester policy.
+
+| Config | TLC result |
+|---|---|
+| `RcCeaseControl.cfg` | Current C policy fails `HonorsCease` after one valid command: 6 generated, 6 distinct states. |
+| `RcCeaseFixed.cfg` | Pass: 357 generated, 174 distinct states. All five invariants and eventual stop hold for two calls. |
+
+The C requires a second valid cease within `DMR_CALL_RC_CONFIRM_MS`. That conflicts with the single valid emergency
+command allowed by §§6.3.4-6.3.5. A host regression probe on branch `fix/dmr-rc-cease-once`, commit `0cf25c86a`,
+sent one CRC-valid `DMR_RC_CEASE`. `make -C tests/host run-call` reported eight failures: the call remained in the
+voice phase instead of becoming denied with `DMR_TX_ERR_CEASED`, no complete terminator sequence was present at the
+check, and `rc_ceased` remained zero. The branch contains the test only; it does not change the firmware.
+
+```sh
+cd formal/tla
+java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir ../../build/formal/tlc-RcCeaseControl -config RcCeaseControl.cfg RcCease
+java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -metadir ../../build/formal/tlc-RcCeaseFixed -config RcCeaseFixed.cfg RcCease
+```
+
+The bounded model uses one superframe per call and a two-burst FIFO lead. It proves the ordering, not modem RC
+detection, RF timing, or interoperability. The fixed config is a standards behavior model, not a firmware fix.
+
 ## Supplementary services
 
 [SuppSvc.tla](tla/SuppSvc.tla) follows `signalStart`, `signalTransmit`, `signalTick`, `signalTxDone`, `signalFinish`,
