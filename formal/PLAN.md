@@ -26,6 +26,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 17 | Repeater wake-up | TLA+ | 361-1 5.1 | `dmr_call.c` | high | medium | done: 600 ms vs 360 ms window, attempt budget, second drop, foreign-CC monitor (C confirmed) |
 | 18 | Hotspot network stream to air | TLA+ | 361-1 5.1, 9.1 | `mmdvm.c`, `hotspotSplit.c` | high | medium | done: voice order and index, terminator loss/duplicate, SFR embedded LC (8 of 10 C confirmed) |
 | 19 | Hotspot RF call to network | TLA+ | 361-1 5.1, 7.1.3; 361-2 5.2 | `hotspotUplink.c`, `sfr.c`, `sfrRunner.c` | high | medium | done: split passes; SFR trunk breaks ordering, call closure and LC ownership; combined passes |
+| 20 | Channel, zone and VFO switching state | TLA+ | 361-1 5.1.4, 7.1.1, 9.3.1; 361-2 5.2.1.1, 7.1.1 | `radio_sm.c`, `dmr_call.c` | high | medium | done: target changes accepted during TX while the on-air LC keeps the old destination (C confirmed) |
 | 13 | CSBK and Tier III PDUs | Lean | 361-4 7 | `t3_pdu.c` | medium | high | done: 7,152 vectors agree, 13 mutants killed; reserved bit leaks in C_UDTHU only on out-of-contract input |
 | 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 

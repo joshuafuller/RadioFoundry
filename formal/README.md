@@ -459,6 +459,49 @@ counts, RF timing, queue capacity, IP header compression or interoperability.
 cd formal/tla
 java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
   -metadir build/formal/tlc-TextMsgRadioControl -config TextMsgRadioControl.cfg TextMsg
+## Channel, zone and VFO state
+
+[ChannelState.tla](tla/ChannelState.tla) models the state a user changes on two saved channels and the DMR/FM VFO:
+channel and zone selection, VFO entry and exit, mode, color code, timeslot, a typed target, a contact with a timeslot
+override, and digital monitor. Each action can occur while idle, receiving or transmitting. A contact's slot overrides
+the saved channel, an explicit slot overrides the contact, and the VFO ignores a contact's slot override. Channel,
+zone, mode and VFO retunes end a reception; target-only and monitor changes update its filters in place. User TX
+freezes its RF parameters and voice LC destination until the over ends.
+
+The source behavior is [dmr-voice.md §§1, 2, 2.1 and 2.2](../docs/spec/dmr-voice.md),
+[Channels, Zones and the VFO](../docs/user/07-channels-zones-vfo.md), `radio_sm.c` (`load_channel`, `enter_vfo`,
+`leave_vfo`, `dmr_load_channel`, `dmr_configure`, `dmr_set_manual`, `dmr_set_timeslot`, `dmr_cc_request`,
+`mode_request`, `monitor_request`) and `dmr_call_configure`. TS 102 361-1 §§5.1.4, 7.1.1 and 9.3.1 supply the
+logical-channel, voice-header and color-code fields. TS 102 361-2 §§5.2.1.1 and 7.1.1 define the group/unit voice
+LC destination carried for an over. ETSI does not define this radio's channel/VFO UI lifetime rules; those invariants
+cite the RadioFoundry spec sections in the model.
+
+| Config | Invariant and TLC result |
+|---|---|
+| `ChannelStateFixed.cfg` | All six hold, 25,596 distinct states. Target/contact changes use the same TX guard as the other state changes. |
+| `ChannelStateControl.cfg` | Current firmware violates `TxDestinationFrozen` after 56 distinct states: start TX to 101, then type 901; configured target becomes 901 while the on-air over remains 101. |
+| `ChannelStateTxTarget.cfg` | `TxDestinationFrozen` mutant fails, 56 distinct states. |
+| `ChannelStateCarry.cfg` | `NoCarry` fails, 47 distinct states: a manual target or monitor follows a channel/VFO switch. |
+| `ChannelStateStale.cfg` | `SelectedState` fails, 2 distinct states: a switch leaves the old applied state. |
+| `ChannelStateContactSlot.cfg` | `SelectedState` fails, 8 distinct states: a contact's slot override is ignored. |
+| `ChannelStateMonitor.cfg` | `RxFilters` fails, 9 distinct states: monitor state does not reach the DMR filters. |
+| `ChannelStateTxRetune.cfg` | `TxRfFrozen` fails, 56 distinct states: a CC/TS/mode or source retune is admitted during TX. |
+| `ChannelStateRxRetune.cfg` | `RxRetuneEnds` fails, 56 distinct states: a reception survives a CC/TS/mode or source retune. |
+
+The control failure is a firmware bug. `RREQ_DMR_TARGET` and `RREQ_DMR_CONTACT` reach `dmr_set_manual` without the
+`busy` guard used by channel, VFO, mode, CC and TS requests. `dmr_call` packs the voice LC once in `tx_start_voice`,
+so an in-progress over cannot change destination. A temporary `radioCoreTest` probe started a call to 201, requested
+target 3100 during TX, and observed `air=201 configured=3100 call=201 phase=4`; the host test passed 7,196 checks.
+The probe was removed and no firmware change is included.
+
+The model covers conventional FM/DMR selection state and a single user TX/RX. It does not cover one-shot/reply
+targets, scan/dual watch, automatic data TX and its pending-timeslot rule, trunking, SFR, privacy, persistence,
+malformed codeplugs, modem timing, or RF interoperability.
+
+```sh
+cd formal/tla
+java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
+  -config ChannelStateControl.cfg ChannelState
 ```
 
 ## Channel access
