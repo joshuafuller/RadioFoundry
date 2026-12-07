@@ -21,11 +21,11 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 11 | Call receive: headers, late entry, hang time, terminators, talker change | TLA+ | 361-2 5, 6 | `dmr_call.c` | high | high | done: wrong caller after lost terminator+header; data keeps voice on screen (C confirmed) |
 | 12 | Call transmit: headers, superframe boundary, PTT release, tail, TOT | TLA+ | 361-2 5 | `dmr_call.c` | medium | medium | done: TOT overruns, terminator after B on repeater drop, rotation counter wrap (C confirmed) |
 | 15 | Channel access, polite/impolite, TOT | TLA+ | 361-2 6.1, 361-3 5.3-5.4 | `dmr_call.c`, `dmrDataService.c` | high | medium | done: polite-CC keys over same-CC data, TOT overrun, IP deadline (C confirmed) |
-| 16 | Supplementary services, emergency | TLA+ | 361-2 7.2 | `dmrDataService.c`, `dmr_emergency.c` | high | medium | Codex lane running |
-| 17 | Repeater wake-up | TLA+ | 361-1 5.1 | `dmr_call.c` | high | medium | Codex lane running |
-| 18 | Hotspot network stream to air | TLA+ | 361-1 5.1, 9.1 | `mmdvm.c`, `hotspotSplit.c` | high | medium | Codex lane running |
+| 16 | Supplementary services, emergency | TLA+ | 361-2 7.2 | `dmrDataService.c`, `dmr_emergency.c` | high | medium | done: stale ACK, own reply as answer, dropped third reply, RX-only hang, emergency result and repeat alert (C confirmed) |
+| 17 | Repeater wake-up | TLA+ | 361-1 5.1 | `dmr_call.c` | high | medium | done: 600 ms vs 360 ms window, attempt budget, second drop, foreign-CC monitor (C confirmed) |
+| 18 | Hotspot network stream to air | TLA+ | 361-1 5.1, 9.1 | `mmdvm.c`, `hotspotSplit.c` | high | medium | done: voice order and index, terminator loss/duplicate, SFR embedded LC (8 of 10 C confirmed) |
 | 13 | CSBK and Tier III PDUs | Lean | 361-4 7 | `t3_pdu.c` | medium | high | |
-| 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | |
+| 14 | Tier III MS registration and random access | TLA+ | 361-4 6 | `t3_ms.c` | medium | high | done: barred backoff, TRand_TC window, dereg area and reply, hunt on no answer (C confirmed) |
 
 Order now: 9 (receive side), 11, 12, 14, 13. The bit-exact items found no encoder faults; the findings came from the stateful items, so those go first.
 
