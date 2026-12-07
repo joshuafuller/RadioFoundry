@@ -20,12 +20,17 @@
 #include "fec/trellis.h"
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/bsOutbound.h"
+#include "dmr/sfr.h"
 
 void formalPdataTerminator(uint32_t dst, uint32_t src, bool firstTry, uint8_t ns, dmrBurst_t *out);
 
 // Keep the production PI builder private: including its translation unit lets this harness call that static function
 // without adding a firmware API solely for a proof.
 #include "dmr/call/dmr_call.c"
+// Both private translation units use rx_burst; keep each static function distinct inside this harness.
+#define rx_burst sfr_runner_rx_burst
+#include "dmr/sfrRunner.c"
+#undef rx_burst
 
 // The C's constants by the spec's names (DMR_TYPE_*, DMR_LCSS_*, and the sync patterns the code builds bursts with)
 struct named { const char *name; unsigned long long v; };
@@ -513,6 +518,61 @@ int main(void)
 		} else if (!strcmp(code, "bs_cach")) {
 			uint8_t d = (uint8_t)(m >> 17);
 			printf("%x\n", dmrCachBuild((d >> 3) & 1u, (d >> 2) & 1u, d & 3u, (uint32_t)m & 0x1FFFFu));
+		} else if (!strncmp(code, "bs_raw_", 7)) {
+			uint8_t d[64] = {0}, raw[BS_RAW_SLOT_BYTES];
+			int n = hexbytes(in, d);
+			dmr_tx_burst_t b = {0};
+			dmr_cach_t c = { .at = 1, .tc = 1, .lcss = DMR_LCSS_FIRST, .payload = 0x1ABCDu };
+			c.bits = dmrCachBuild(c.at, c.tc, c.lcss, c.payload);
+			const dmr_cach_t *cp = &c;
+			int8_t ts = 1;
+			uint8_t cc = 2;
+			const uint8_t *emb = NULL;
+			if (!strcmp(code, "bs_raw_idle")) {
+				b.kind = DMR_BURST_IDLE; cp = NULL; ts = 2; cc = d[0];
+			} else if (!strcmp(code, "bs_raw_csbk")) {
+				b.kind = DMR_BURST_CSBK; b.host_crc = true; b.len = (uint8_t)n; memcpy(b.payload, d, n);
+				cc = 7;
+			} else if (!strcmp(code, "bs_raw_term")) {
+				b.kind = DMR_BURST_TERMINATOR_LC; b.len = (uint8_t)n; memcpy(b.payload, d, n);
+			} else if (!strcmp(code, "bs_raw_voice")) {
+				b.kind = DMR_BURST_VOICE; b.voice_index = d[0]; b.len = DMR_VOICE_BYTES;
+				memcpy(b.payload, d + 1, DMR_VOICE_BYTES); emb = d + 1 + DMR_VOICE_BYTES; cc = 5;
+			} else {
+				b.kind = DMR_BURST_RATE_34_DATA; b.host_crc = true; b.len = 3; cp = NULL; ts = 2; cc = 1;
+			}
+			(void)bsOutboundRawSlot(&b, cp, ts, cc, emb, raw);
+			phex(raw, sizeof(raw)); putchar('\n');
+		} else if (!strcmp(code, "sfr_framing")) {
+			uint8_t d[3]; hexbytes(in, d);
+			uint8_t framing = sfrResolveFraming(d[0], d[1]);
+			sfrConfig_t cfg = { .framing = framing, .inboundSlot = d[2] };
+			uint8_t accepted = 0;
+			for (uint8_t s = 0; s < 4; s++) if (sfrInboundSyncAccepted(&cfg, s)) accepted |= (uint8_t)(1u << s);
+			sfrChannelSettings_t settings = { .role = d[0], .framing = d[1], .inboundSlot = d[2],
+				.hangIndex = d[0] % 4, .outboundCCSet = true, .outboundCC = 7 };
+			sfrConfigBuild(&settings, 5, 2, &cfg);
+			uint8_t result[] = {framing, sfrOutboundSync(&cfg), accepted, cfg.inboundSlot, cfg.inboundCC, cfg.outboundCC,
+				(uint8_t)(cfg.hangMs >> 8), (uint8_t)cfg.hangMs, (uint8_t)(cfg.totMs >> 24),
+				(uint8_t)(cfg.totMs >> 16), (uint8_t)(cfg.totMs >> 8), (uint8_t)cfg.totMs};
+			phex(result, sizeof(result)); putchar('\n');
+		} else if (!strcmp(code, "sfr_sync")) {
+			uint8_t s = to_sfr_sync((uint8_t)m);
+			phex((uint8_t[]){s, to_family(s)}, 2); putchar('\n');
+		} else if (!strncmp(code, "sfr_raw_", 8)) {
+			uint8_t frame[SFR_RAW_LENGTH], info[12] = {0}, ambe[SFR_VOICE_LENGTH], dt = 0xFF, sync = 0xFF;
+			hexbytes(in, frame);
+			uint8_t cc = (!strcmp(code, "sfr_raw_data") || !strcmp(code, "sfr_raw_none")) ? 1 : 5;
+			uint8_t kind = sfrRawClassify(frame, cc, &dt, info, &sync);
+			printf("%02x%02x%02x", kind, dt, sync);
+			if (kind == SFR_RAW_DATA) phex(info, sizeof(info));
+			else if (kind != SFR_RAW_NONE) { sfrRawAmbe(frame, ambe); phex(ambe, sizeof(ambe)); }
+			putchar('\n');
+		} else if (!strcmp(code, "sfr_crc") || !strcmp(code, "sfr_crc_bad")) {
+			uint8_t d[13]; hexbytes(in, d); printf("%d\n", sfrDataBurstCrcOk(d[0], d + 1));
+		} else if (!strcmp(code, "sfr_lc_guess")) {
+			uint8_t d[23]; hexbytes(in, d);
+			printf("%x\n", sfrLcBurstGuess(d[0], d + 2, d + 14, d[1] != 0));
 		} else if (!strcmp(code, "crc32")) {
 			uint8_t d[64];
 			int n = hexbytes(in, d);

@@ -3,14 +3,17 @@
 \* Copyright (c) 2026 The RadioFoundry Authors
 \* core/dmr/bsOutbound.c: Push, SetShortLc and Next; core/hotspot/hotspotSplit.c:
 \* net_burst, tx_feed and tx_poll.  A slot step is one 30 ms outbound opportunity.
-EXTENDS Naturals, Sequences, FiniteSets
-CONSTANTS Scenario, FixDrain, BreakTc
+EXTENDS Integers, Sequences, FiniteSets
+CONSTANTS Scenario, FixDrain, BreakTc, BreakEpoch
 
 Slots == 1..2
 Other(s) == 3 - s
-Cases == IF Scenario = "all" THEN {"at", "idle", "hang", "slc", "lc", "drop"} ELSE {Scenario}
+Cases == IF Scenario = "all" THEN {"at", "idle", "hang", "slc", "lc", "drop", "epoch"} ELSE {Scenario}
 LCSS(i) == CASE i % 4 = 0 -> "first" [] i % 4 = 3 -> "last" [] OTHER -> "cont"
 Mask(a) == (IF a[1] THEN 1 ELSE 0) + (IF a[2] THEN 2 ELSE 0)
+Abs(a) == IF a >= 0 THEN a ELSE -a
+Div0(a, b) == IF a >= 0 THEN a \div b ELSE -((-a) \div b)
+Round30(a) == IF a >= 0 THEN (a + 15) \div 30 ELSE -((-a + 15) \div 30)
 
 Burst(k, call, index, emb) == [kind |-> k, call |-> call, index |-> index, emb |-> emb]
 Idle == Burst("idle", 0, 0, 0)
@@ -20,10 +23,10 @@ Term(c) == Burst("term", c, 0, 0)
 
 VARIABLES case, pc, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped,
           activity, atAuto, n, headerLc, voiceOpen, timedOut, netCache,
-          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots
+          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots, epoch
 vars == <<case, pc, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped,
           activity, atAuto, n, headerLc, voiceOpen, timedOut, netCache,
-          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots>>
+          slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots, epoch>>
 
 EmptyQ == [s \in Slots |-> <<>>]
 FalseSlots == [s \in Slots |-> FALSE]
@@ -35,6 +38,7 @@ Init == /\ case \in Cases /\ pc = 0 /\ keyed = FALSE /\ stopReq = FALSE /\ nextT
         /\ headerLc = ZeroSlots /\ voiceOpen = FalseSlots /\ timedOut = FalseSlots /\ netCache = ZeroSlots
         /\ slcCur = 0 /\ slcNew = 0 /\ slcNext = 0 /\ slcPending = FALSE /\ slcQueued = FALSE
         /\ switchS = 0 /\ snapshots = {0}
+        /\ epoch = [valid |-> FALSE, track |-> 0, avg |-> 0, records |-> <<>>, sets |-> 0]
 
 NextIndex(s) == 2 * n[s] + s - 1
 SwitchBoundary ==
@@ -96,7 +100,7 @@ Produce(s, toDriver) ==
      /\ timedOut' = IF b.kind = "term" THEN [timedOut EXCEPT ![s] = FALSE] ELSE timedOut
      /\ slcCur' = ss.cur /\ slcPending' = ss.pending /\ slcNew' = ss.new
      /\ switchS' = ss.switch /\ slcQueued' = ss.queued
-     /\ UNCHANGED <<case, stopReq, keyed, dropped, activity, netCache, slcNext, snapshots>>
+     /\ UNCHANGED <<case, stopReq, keyed, dropped, activity, netCache, slcNext, snapshots, epoch>>
 
 Setup == /\ pc = 0 /\ keyed' = TRUE /\ pc' = 1
   /\ coreQ' = (CASE case = "at" -> [coreQ EXCEPT ![1] = <<Header(1)>>]
@@ -105,6 +109,9 @@ Setup == /\ pc = 0 /\ keyed' = TRUE /\ pc' = 1
                   [] OTHER -> coreQ)
   /\ activity' = (IF case \in {"at", "hang", "lc", "drop"} THEN [s \in Slots |-> s = 1] ELSE activity)
   /\ netCache' = (IF case = "lc" THEN [netCache EXCEPT ![1] = 2] ELSE netCache)
+  /\ epoch' = (IF case = "epoch"
+       THEN [valid |-> TRUE, track |-> 0, avg |-> 0, records |-> <<>>, sets |-> 1]
+       ELSE epoch)
   /\ UNCHANGED <<case, stopReq, nextTs, driverQ, air, dropped, atAuto, n, headerLc,
                   voiceOpen, timedOut, slcCur, slcNew, slcNext, slcPending, slcQueued, switchS, snapshots>>
 
@@ -117,7 +124,7 @@ HangSteps == case = "hang" /\
     [] pc = 6 -> /\ timedOut' = [timedOut EXCEPT ![1] = TRUE] /\ pc' = 7
                   /\ UNCHANGED <<case, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped, activity,
                                   atAuto, n, headerLc, voiceOpen, netCache, slcCur, slcNew, slcNext,
-                                  slcPending, slcQueued, switchS, snapshots>>
+                                  slcPending, slcQueued, switchS, snapshots, epoch>>
     [] pc \in 7..10 -> /\ Produce(nextTs, FALSE) /\ pc' = pc + 1
     [] OTHER -> FALSE
 
@@ -131,7 +138,7 @@ SlcSet(v, nextPc) ==
              /\ UNCHANGED <<slcNext, slcQueued>>
   /\ snapshots' = snapshots \cup {v}
   /\ UNCHANGED <<case, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped,
-                  atAuto, n, headerLc, voiceOpen, timedOut, netCache, slcCur>>
+                  atAuto, n, headerLc, voiceOpen, timedOut, netCache, slcCur, epoch>>
 
 \* The activity update starts at index 4.  A Null update arriving after index 4
 \* is queued and begins at index 8, so neither four-CACH PDU is mixed.
@@ -149,11 +156,11 @@ LcSteps == case = "lc" /\
                    /\ netCache' = [netCache EXCEPT ![1] = 0] /\ pc' = 2
                    /\ UNCHANGED <<case, keyed, stopReq, nextTs, driverQ, air, dropped, activity, atAuto, n,
                                    headerLc, voiceOpen, timedOut, slcCur, slcNew, slcNext, slcPending,
-                                   slcQueued, switchS, snapshots>>
+                                   slcQueued, switchS, snapshots, epoch>>
     [] pc = 2 -> /\ coreQ' = [coreQ EXCEPT ![1] = Append(@, Voice(1, 0, netCache[1]))] /\ pc' = 3
                    /\ UNCHANGED <<case, keyed, stopReq, nextTs, driverQ, air, dropped, activity, atAuto, n,
                                    headerLc, voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext,
-                                   slcPending, slcQueued, switchS, snapshots>>
+                                   slcPending, slcQueued, switchS, snapshots, epoch>>
     [] pc = 3 -> /\ Produce(1, FALSE) /\ pc' = 4
     [] pc = 4 -> /\ Produce(2, FALSE) /\ pc' = 5
     [] pc = 5 -> /\ Produce(1, FALSE) /\ pc' = 6
@@ -164,7 +171,7 @@ DropSteps == case = "drop" /\
     [] pc = 4 -> /\ stopReq' = TRUE /\ pc' = 5
                   /\ UNCHANGED <<case, keyed, nextTs, coreQ, driverQ, air, dropped, activity, atAuto, n,
                                   headerLc, voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext,
-                                  slcPending, slcQueued, switchS, snapshots>>
+                                  slcPending, slcQueued, switchS, snapshots, epoch>>
     [] OTHER -> FALSE
 
 DriverAir == case = "drop" /\ pc = 5 /\ keyed /\ FixDrain /\
@@ -180,7 +187,7 @@ DriverAir == case = "drop" /\ pc = 5 /\ keyed /\ FixDrain /\
      /\ nextTs' = Other(s)
      /\ UNCHANGED <<case, pc, keyed, stopReq, coreQ, dropped, activity, atAuto, n, headerLc,
                      voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext, slcPending,
-                     slcQueued, switchS, snapshots>>
+                     slcQueued, switchS, snapshots, epoch>>
 
 StopPoll == case = "drop" /\ pc = 5 /\ keyed /\ stopReq
   /\ (~FixDrain \/ (Len(driverQ[1]) + Len(driverQ[2]) = 0))
@@ -188,9 +195,38 @@ StopPoll == case = "drop" /\ pc = 5 /\ keyed /\ stopReq
   /\ dropped' = dropped \o driverQ[1] \o driverQ[2] /\ driverQ' = EmptyQ
   /\ UNCHANGED <<case, stopReq, nextTs, coreQ, air, activity, atAuto, n, headerLc,
                   voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext, slcPending,
-                  slcQueued, switchS, snapshots>>
+                  slcQueued, switchS, snapshots, epoch>>
 
-Next == Setup \/ AtSteps \/ IdleSteps \/ HangSteps \/ SlcSteps \/ LcSteps \/ DropSteps \/ DriverAir \/ StopPoll
+\* slotEpochSet/Label/Track/Clear with a 30 ms period. Samples alternate 12 ms after/before their ideal boundary;
+\* Label rounds to the nearest slot and Track moves the anchor gradually without changing the slot parity.
+EpochSteps == case = "epoch" /\
+  CASE pc \in 1..8 ->
+    LET dt == 30 * (pc - 1) + (IF pc % 2 = 1 THEN 12 ELSE -12) - epoch.track
+        slot == Round30(dt)
+        residual == dt - 30 * slot
+        avg == epoch.avg + residual - Div0(epoch.avg, 8)
+        wanted == epoch.track + Div0(avg, 64)
+        nextTrack == IF wanted > 14 THEN 14 ELSE IF wanted < -14 THEN -14 ELSE wanted
+        step == nextTrack - epoch.track
+        label == IF BreakEpoch THEN IF slot % 2 = 0 THEN 2 ELSE 1
+                 ELSE IF slot % 2 = 0 THEN 1 ELSE 2
+    IN /\ epoch' = [epoch EXCEPT
+                      !.track = nextTrack,
+                      !.avg = avg - 8 * step,
+                      !.records = Append(@, [slot |-> slot, residual |-> residual, label |-> label])]
+       /\ pc' = pc + 1
+       /\ UNCHANGED <<case, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped, activity, atAuto, n,
+                       headerLc, voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext, slcPending,
+                       slcQueued, switchS, snapshots>>
+    [] pc = 9 ->
+       /\ epoch' = [epoch EXCEPT !.valid = FALSE, !.track = 0, !.avg = 0, !.records = <<>>]
+       /\ pc' = 10
+       /\ UNCHANGED <<case, keyed, stopReq, nextTs, coreQ, driverQ, air, dropped, activity, atAuto, n,
+                       headerLc, voiceOpen, timedOut, netCache, slcCur, slcNew, slcNext, slcPending,
+                       slcQueued, switchS, snapshots>>
+    [] OTHER -> FALSE
+
+Next == Setup \/ AtSteps \/ IdleSteps \/ HangSteps \/ SlcSteps \/ LcSteps \/ DropSteps \/ DriverAir \/ StopPoll \/ EpochSteps
 Spec == Init /\ [][Next]_vars /\ WF_vars(DriverAir) /\ WF_vars(StopPoll)
 
 Alternates == \A i \in 2..Len(air) : air[i].slot = Other(air[i - 1].slot)
@@ -205,6 +241,12 @@ LcssSequence == \A i \in DOMAIN air : air[i].cach.lcss = LCSS(air[i].cach.index)
 ShortLcWhole == \A i, j \in DOMAIN air :
   air[i].cach.index \div 4 = air[j].cach.index \div 4 => air[i].cach.slc = air[j].cach.slc
 ShortLcIsActivitySnapshot == \A i \in DOMAIN air : air[i].cach.slc \in snapshots
+
+EpochLabels == \A i \in DOMAIN epoch.records :
+  epoch.records[i].label = IF epoch.records[i].slot % 2 = 0 THEN 1 ELSE 2
+EpochResiduals == \A i \in DOMAIN epoch.records : Abs(epoch.records[i].residual) <= 15
+EpochTrackBound == Abs(epoch.track) <= 14
+EpochClearPreservesSets == case = "epoch" /\ pc = 10 => ~epoch.valid /\ epoch.sets = 1
 
 HeaderOwnsVoiceLc == \A i \in DOMAIN air :
   air[i].burst.kind = "voice" /\ air[i].burst.emb = 0 => air[i].lc = air[i].burst.call

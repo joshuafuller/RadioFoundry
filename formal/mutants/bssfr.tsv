@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# BS outbound complete slots and SFR synchronization selection
+BS voice sync bit	core/dmr/bsOutbound.c	#define BS_VOICE_SYNC\t0x755FD7DF75F7ULL	#define BS_VOICE_SYNC\t0x755FD7DF75F6ULL
+BS data sync bit	core/dmr/bsOutbound.c	#define BS_DATA_SYNC\t0xDFF57D75DF5DULL	#define BS_DATA_SYNC\t0xDFF57D75DF5CULL
+BS sync starts one bit early	core/dmr/bsOutbound.c	#define SYNC_FIRST_BIT\t108	#define SYNC_FIRST_BIT\t107
+BS voice EMB uses index as LCSS	core/dmr/bsOutbound.c	dmrFecEmbEncode(cc, false, dmr_emb_lcss(index))	dmrFecEmbEncode(cc, false, index)
+SFR ERDM auto framing uses TS	core/dmr/sfr.c	case SFR_ROLE_USER_ERDM:	case SFR_ROLE_USER_STANDARD:
+SFR outbound slot sync not opposite	core/dmr/sfr.c	return (cfg->inboundSlot == 0) ? SFR_SYNC_TS2 : SFR_SYNC_TS1;	return (cfg->inboundSlot == 0) ? SFR_SYNC_TS1 : SFR_SYNC_TS2;
+SFR runner TS2 maps to TS1	core/dmr/sfrRunner.c	return DMR_SYNC_TS2;	return DMR_SYNC_TS1;
+SFR raw BPTC reads wrong interleave	core/dmr/sfr.c	* 181) % 196;	* 183) % 196;
+SFR raw accepts five sync errors	core/dmr/sfr.h	#define SFR_RAW_MAX_SYNC_ERRORS\t\t4	#define SFR_RAW_MAX_SYNC_ERRORS\t\t5
+SFR CRC-CCITT polynomial bit	core/dmr/sfr.c	(uint16_t)((crc << 1) ^ 0x1021)	(uint16_t)((crc << 1) ^ 0x1020)
+SFR LC guess reverses header and terminator	core/dmr/sfr.c	return voiceSinceHeader ? DMR_TYPE_TERMINATOR_LC : DMR_TYPE_VOICE_LC_HEADER;	return voiceSinceHeader ? DMR_TYPE_VOICE_LC_HEADER : DMR_TYPE_TERMINATOR_LC;
