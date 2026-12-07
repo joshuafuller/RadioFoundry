@@ -19,7 +19,7 @@ CONSTANTS
   \* @type: Bool;
   BreakRekey
 \* @typeAlias: lc = {tag: Str, body: Str};
-\* @typeAlias: burst = {kind: Str, idx: Int, sync: Str, lcss: Str, lc: $lc};
+\* @typeAlias: burst = {kind: Str, idx: Int, sync: Str, lcss: Str, lc: $lc, burstF: Str};
 Headers == 3      \* DMR_CALL_TX_HEADERS (one terminator, DMR_CALL_TX_TERMINATORS)
 Ahead == 4        \* DMR_CALL_TX_MAX_INFLIGHT; the HAL queue holds at least eight
 TailHolds == 3    \* DMR_CALL_TX_TAIL_HOLDS
@@ -35,27 +35,33 @@ ExpectedLcss(i) == CASE i = 1 -> "first"
                          [] i = 4 -> "last"
                          [] OTHER -> "single"
 VoiceLcss(i) == IF Scenario = "late-bad-lcss" /\ i = 4 THEN "continuation" ELSE ExpectedLcss(i)
-\* @type: (Str, Int, Str, Str, $lc) => $burst;
-Burst(k, i, sync, lcss, lc) == [kind |-> k, idx |-> i, sync |-> sync, lcss |-> lcss, lc |-> lc]
+\* @type: (Str, Int, Str, Str, $lc, Str) => $burst;
+Burst(k, i, sync, lcss, lc, burstF) ==
+  [kind |-> k, idx |-> i, sync |-> sync, lcss |-> lcss, lc |-> lc, burstF |-> burstF]
 Header(lc) == Burst("H", 0, "data", "single",
-                   IF Scenario = "late-bad-header" THEN Lc("alias", "bad") ELSE lc)
+                   IF Scenario = "late-bad-header" THEN Lc("alias", "bad") ELSE lc, "none")
 Term(lc) == Burst("T", 0, "data", "single",
-                 IF Scenario = "late-bad-term" THEN Lc("GPS", "bad") ELSE lc)
-Voice(i, lc) == Burst("V", i, IF i = 0 THEN "voice" ELSE "none", VoiceLcss(i),
-                      IF i \in 1..4 THEN lc ELSE NoLc)
+                 IF Scenario = "late-bad-term" THEN Lc("GPS", "bad") ELSE lc, "none")
+Voice(i, lc, burstF) == Burst("V", i, IF i = 0 THEN "voice" ELSE "none", VoiceLcss(i),
+                              IF i \in 1..4 THEN lc ELSE NoLc, IF i = 5 THEN burstF ELSE "none")
+OverKinds == {"clear", "basic", "aes"}
+OverChoices == CASE Scenario = "burst-f-main" -> {"clear"}
+                    [] Scenario = "burst-f-fixed" -> OverKinds
+                    [] OTHER -> {"clear"}
+BurstF(over) == IF over = "aes" THEN "privacy" ELSE IF Fixed THEN "zero" ELSE "chip"
 EmptyAir == [h |-> 0, v |-> 0, t |-> 0, header |-> NoLc, frag |-> NoLc,
-             last |-> Burst("-", 0, "none", "single", NoLc), prevInband |-> FALSE,
+             last |-> Burst("-", 0, "none", "single", NoLc, "none"), prevInband |-> FALSE,
              inband |-> FALSE, termF |-> FALSE]
-NewCall(n, busy, warm, oldEmb) ==
+NewCall(n, busy, warm, oldEmb, over) ==
   [phase |-> "on", n |-> n, ptt |-> TRUE, stop |-> "", busy |-> busy, warm |-> warm,
    holds |-> 0, due |-> FALSE, limit |-> 0,
    tot |-> FALSE, lateTail |-> FALSE, h |-> Headers, i |-> 0, sf |-> 0, want |-> 0, lc |-> VoiceLc(n),
    emb |-> IF BreakRekey /\ n = 2 THEN oldEmb ELSE VoiceLc(n),
-   miss |-> 0, drop |-> FALSE, stalled |-> FALSE]
+   miss |-> 0, drop |-> FALSE, stalled |-> FALSE, over |-> over]
 VARIABLES
   \* @type: {phase: Str, n: Int, ptt: Bool, stop: Str, busy: Bool, warm: Bool, holds: Int,
   \*          due: Bool, limit: Int, tot: Bool, lateTail: Bool, h: Int, i: Int, sf: Int, want: Int,
-  \*          lc: $lc, emb: $lc, miss: Int, drop: Bool, stalled: Bool};
+  \*          lc: $lc, emb: $lc, miss: Int, drop: Bool, stalled: Bool, over: Str};
   c,
   \* @type: Seq($burst);
   q,
@@ -63,12 +69,13 @@ VARIABLES
   \*          inband: Bool, termF: Bool};
   air
 vars == <<c, q, air>>
-Init == c = [NewCall(0, FALSE, FALSE, NoLc) EXCEPT !.phase = "idle", !.ptt = FALSE] /\ q = <<>> /\ air = EmptyAir
+Init == c = [NewCall(0, FALSE, FALSE, NoLc, "clear") EXCEPT !.phase = "idle", !.ptt = FALSE] /\
+        q = <<>> /\ air = EmptyAir
 
 Start == (c.phase = "idle" \/ (Scenario = "control" /\ c.phase = "done" /\ c.n = 1 /\ c.ptt))
          /\ \E busy \in (IF Scenario = "control" THEN BOOLEAN ELSE {Scenario = "tot-tail"}),
-               warm \in (IF Scenario = "control" THEN BOOLEAN ELSE {TRUE}) :
-              c' = NewCall(c.n + 1, busy, warm, c.emb) /\ air' = EmptyAir /\ UNCHANGED q
+               warm \in (IF Scenario = "control" THEN BOOLEAN ELSE {TRUE}), over \in OverChoices :
+              c' = NewCall(c.n + 1, busy, warm, c.emb, over) /\ air' = EmptyAir /\ UNCHANGED q
 
 \* Three headers, then A-F at 200, 260, ... ms from tx_start_voice. The 1 s TOT falls between B and C
 \* of superframe 3 (980 and 1040 ms). The 30 s TOT falls between E and F of superframe 83 (29960 and 30020 ms).
@@ -121,7 +128,7 @@ Poll == c.phase = "on" /\ ~TotDue /\ ~ForcedRelease /\
                 ELSE LET w == IF c.i = 0 THEN Want ELSE c.want
                          lc == Select(w)
                          tail == c.i = 0 /\ c.stop = "ptt"
-                     IN q' = Append(q, Voice(c.i, lc)) /\ UNCHANGED air /\
+                     IN q' = Append(q, Voice(c.i, lc, BurstF(c.over))) /\ UNCHANGED air /\
                         c' = [c EXCEPT !.i = (@ + 1) % 6, !.want = w, !.emb = lc,
                               !.sf = IF c.i = 0 THEN NextSf ELSE @,
                               !.holds = IF tail THEN @ + 1 ELSE @, !.lateTail = @ \/ (tail /\ c.due)]
@@ -166,6 +173,12 @@ HeaderRun == air.h <= Headers /\
 VoiceOrder == air.last.kind = "V" =>
   air.last.idx = (air.v - 1) % 6 /\ air.t = 0 /\
   air.last.sync = (IF (air.v - 1) % 6 = 0 THEN "voice" ELSE "none")
+
+\* TS 102 361-1 7.1.3.2 and D.1: inbound burst F is the all-zero Null message. Clause 7.1.3.0
+\* permits privacy-related information in its place; an MS never sends the outbound RC filler here.
+InboundBurstFNull == air.last.kind = "V" /\ air.last.idx = 5 =>
+  /\ air.last.burstF \in {"zero", "privacy"}
+  /\ (air.last.burstF = "privacy" => c.over = "aes")
 
 \* TS 102 361-1 5.1.2.3: data SYNC in "the burst immediately following the end of a voice superframe".
 \* TS 102 361-2 5.2.1.1/5.2.2.1 and 5.2.1.3.3.6: send the entire last superframe "through voice burst F".

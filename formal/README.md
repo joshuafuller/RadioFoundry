@@ -52,7 +52,7 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
 
 Every row below is expected to fail. With the known-answer and mutant configurations (`*Known*`, `*Broken*`,
 `*Mutant*`), each documented with its model and failing by design, this is the complete set of failing configurations
-reported by the TLC audit (rechecked 2026-12-07: 222 configurations); passing controls are documented with their model
+reported by the TLC audit (rechecked 2026-12-07: 224 configurations); passing controls are documented with their model
 sections. TLC reports the first invariant it finds violated, so a configuration listing several can name a different one
 first; each row's named invariant was checked alone. A pre-fix configuration deliberately retains the old C
 behavior after the named fix branch. `UNEXPLAINED` means the configuration still describes current C, but no finding
@@ -66,6 +66,7 @@ row or fix branch records the counterexample.
 | `CallRxDataFade.cfg` | `FadeBound` | FAIL | **UNEXPLAINED:** same current-C data-refresh behavior as `CallRxData.cfg`; reproduced through 480 ms of data |
 | `CallRxEarly.cfg` | `LateEntryEvidence` | FAIL | known-answer; `BreakEarly` is documented in the Call receive table |
 | `CallTx.cfg` | `TermAfterF` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
+| `CallTxBurstF.cfg` | `InboundBurstFNull` | FAIL | pre-fix model fixed by `fix/dmr-null-burst-f` |
 | `CallTxRotation.cfg` | `InbandRate` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
 | `CallTxStaleLc.cfg` | `SameCallLc` | FAIL | known-answer; `BreakRekey` is documented in the Call transmit table |
 | `CallTxTotAhead.cfg` | `TotAirBound` | FAIL | pre-fix model fixed by PR #1550 (`pr/dmr-voice`) |
@@ -850,9 +851,16 @@ and GPS are separate PDUs in B–E, not call addressing, and occupy at most one 
 The source may hold dekey for up to three superframes. For TOT, §6.1 permits an immediate stop or a stop by
 the end of the current on-air superframe plus one burst; the firmware chooses to send a terminator.
 
+TS 102 361-1 §7.1.3.2 and Annex D.1 require an inbound MS voice superframe's burst F to carry the all-zero
+Null embedded message. Privacy information permitted by §7.1.3.0 may replace it. The model distinguishes clear,
+basic-privacy and AES overs, and records whether `tx_start_voice` gives the modem chip filler, Null, or a privacy
+field before the modeled voice transmission.
+
 | Config | TLC result |
 |---|---|
 | `CallTx.cfg` | `TermAfterF` fails. A repeater drop queues a terminator behind the partial superframe already in the FIFO. |
+| `CallTxBurstF.cfg` | `InboundBurstFNull` fails at state 23. A clear MS over gives the modem chip filler instead of Null. |
+| `CallTxBurstFFixed.cfg` | Pass, 250 distinct states. Clear and basic-privacy overs use Null; AES uses its privacy field. |
 | `CallTxTotTail.cfg` | `TailBound` fails. After PTT release, expiry leaves `tot_hit` clear and a busy source starts another superframe. |
 | `CallTxTotAhead.cfg` | `TotAirBound` fails. With PTT held, the next A is already queued when TOT expires, so a new A–F goes out. |
 | `CallTxRotation.cfg` | `InbandRate` fails. `tx_sf` saturates at 255 and successive superframes carry the same inband PDU. |
@@ -877,8 +885,9 @@ On quick rekey to a private target, its headers, B–E and terminator agreed.
 
 The fixed variants change only the model. Trimming the FIFO is a model for the required behavior, not a claim that
 the current modem interface can retract queued bursts. A hard mid-over stall is the documented watchdog abort, not
-a graceful end. The C probe recorded one abort and zero terminators. This model does not cover access or wake-up,
-PI or RC signaling, or chip and RF behavior.
+a graceful end. The C probe recorded one abort and zero terminators. Burst-F values are categories, not bit-level
+privacy encoding or chip-register behavior. This model does not cover access or wake-up, PI headers, RC signaling,
+or RF behavior.
 
 ### Transmit late-entry LC
 
