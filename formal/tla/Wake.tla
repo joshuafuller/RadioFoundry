@@ -10,13 +10,45 @@
 \* qualification. A later BS burst can qualify any open wake attempt. Voice/data lists and drain are shortened
 \* to representative slots. LBT has already cleared (impolite voice or admitted data).
 EXTENDS Naturals
-CONSTANTS Scenario, Losses, MaxTries, FixTimer, FixBudget, FixDrop, FixCC, Break
-VARIABLES r, bs, requests, outages, at
+CONSTANTS
+  \* @type: Str;
+  Scenario,
+  \* @type: Int;
+  MaxTries,
+  \* @type: Bool;
+  Losses,
+  \* @type: Bool;
+  FixTimer,
+  \* @type: Bool;
+  FixBudget,
+  \* @type: Bool;
+  FixDrop,
+  \* @type: Bool;
+  FixCC,
+  \* @type: Bool;
+  Break
+VARIABLES
+  \* @typeAlias: wakestate = { phase: Str, data: Bool, ptt: Bool, tries: Int, rewoken: Bool, permit: Bool,
+  \*          sent: Bool, fresh: Bool, own: Bool, age: Int, heard: Int, elapsed: Int,
+  \*          align: Bool, cach: Int, odd: Bool, retryWait: Int, mark: Str, result: Str };
+  \* @type: $wakestate;
+  r,
+  \* @type: Str;
+  bs,
+  \* @type: Str;
+  at,
+  \* @type: Int;
+  requests,
+  \* @type: Int;
+  outages
 vars == <<r, bs, requests, outages, at>>
 Cap(x, limit) == IF x < limit THEN x ELSE limit
+\* @type: ($wakestate) => Bool;
 Seen(v) == v.age < 10                         \* DMR_CALL_REPEATER_HOLD_MS = 300
 Listen == IF FixTimer THEN 12 ELSE 20        \* 360 ms ETSI vs 600 ms stock
+\* @type: ($wakestate) => Int;
 Detect(v) == IF v.sent THEN 8 ELSE 18        \* 240 ms during voice, 540 ms before first slot
+\* @type: ($wakestate) => Bool;
 Sending(v) == v.phase \in {"wake", "voice", "data", "drain", "drop-drain"}
 Init ==
   /\ r = [phase |-> "idle", data |-> FALSE, ptt |-> FALSE, tries |-> 0,
@@ -29,25 +61,31 @@ Init ==
               [] OTHER -> {"ours", "sleep"}
   /\ requests = 0 /\ outages = 0 /\ at = "unknown"
 
+\* @type: ($wakestate, Str) => $wakestate;
 Deny(v, why) ==
   [v EXCEPT !.phase = IF v.ptt /\ ~v.data THEN "denied" ELSE "idle",
      !.data = FALSE, !.result = why, !.mark = "error"]
+\* @type: ($wakestate, Str) => $wakestate;
 Wake(v, reason) ==
   IF FixBudget /\ v.tries >= MaxTries THEN Deny(v, "no-repeater")
   ELSE [v EXCEPT !.phase = "wake", !.tries = Cap(@ + 1, MaxTries + 1),
           !.sent = FALSE, !.fresh = FALSE, !.elapsed = 0, !.mark = reason]
+\* @type: ($wakestate) => $wakestate;
 Start(v) ==
   [v EXCEPT !.phase = IF v.data THEN "data" ELSE "voice", !.sent = FALSE,
      !.align = FALSE, !.elapsed = 0, !.heard = 0,
      !.mark = IF v.data THEN "data-start" ELSE "voice-start"]
+\* @type: ($wakestate) => $wakestate;
 Access(v) ==
   IF ~Seen(v) /\ ~Break THEN Wake(v, "wake")
   ELSE IF Scenario = "permit" /\ ~v.data /\ ~v.permit
        THEN [v EXCEPT !.phase = "permit", !.permit = TRUE, !.elapsed = 0, !.mark = "permit"]
        ELSE Start(v)
+\* @type: ($wakestate, Bool) => $wakestate;
 New(v, data) ==
   Access([v EXCEPT !.data = data, !.tries = 0, !.rewoken = FALSE,
             !.permit = FALSE, !.result = "none"])
+\* @type: ($wakestate) => $wakestate;
 Rewake(v) ==
   Access([v EXCEPT !.rewoken = TRUE, !.tries = 0, !.age = 10, !.cach = 0])
 
@@ -91,6 +129,7 @@ ChangePath ==
 \* A tick's TC labels may come from retained modem timing. AT is only exported
 \* to tick consumers; neither AT value qualifies the repeater in this C path.
 \* The slot exchange models same-CC BS idle/sync, known wrong CC, or no BS burst.
+\* @type: ($wakestate, Str) => $wakestate;
 Observe(v, rf) ==
   LET b == rf \in {"ours", "other"} /\ (~Sending(v) \/ (v.phase \in {"voice", "drop-drain"} /\ ~v.odd))
       alt == IF rf \in {"ours", "other"} \/ (Sending(v) /\ v.align) THEN Cap(v.cach + 1, 4) ELSE 0
@@ -102,9 +141,11 @@ Observe(v, rf) ==
         !.heard = IF qualified THEN 0 ELSE Cap(@ + 1, 18),
         !.fresh = @ \/ qualified, !.own = IF qualified THEN rf = "ours" ELSE @]
 
+\* @type: ($wakestate, Str) => $wakestate;
 TryAgain(v, reason) ==
   IF v.tries < MaxTries THEN Wake([v EXCEPT !.retryWait = v.elapsed], reason)
   ELSE Deny(v, "no-repeater")
+\* @type: ($wakestate) => $wakestate;
 ListenPoll(v) ==
   IF Seen(v) /\ v.fresh
   THEN IF v.ptt \/ v.data THEN Access(v)
@@ -112,6 +153,7 @@ ListenPoll(v) ==
   ELSE IF v.elapsed >= (IF v.mark = "no-slot" THEN 0 ELSE Listen)
        THEN TryAgain(v, IF v.mark = "no-slot" THEN "unsent-retry" ELSE "retry")
        ELSE v
+\* @type: ($wakestate) => $wakestate;
 Complete(v) ==
   LET idle == [v EXCEPT !.phase = "idle", !.data = FALSE, !.result = "ok",
                      !.mark = "done", !.elapsed = 0]
@@ -122,6 +164,7 @@ Complete(v) ==
 \* modem TX retries immediately. A missing DONE uses the 1,500 ms guard.
 \* An aligned voice rejection before its first slot can re-wake. The paired
 \* stale DONE cannot open listen on the new CSBK, which is still transmitting.
+\* @type: ($wakestate, Str) => $wakestate;
 FinishWake(v, outcome) ==
   CASE outcome = "missing" ->
          IF v.elapsed = 50 THEN [v EXCEPT !.phase = "listen", !.elapsed = 0] ELSE v
@@ -130,6 +173,7 @@ FinishWake(v, outcome) ==
     [] OTHER ->
          ListenPoll([v EXCEPT !.phase = "listen", !.elapsed = 0, !.sent = TRUE,
                        !.mark = "wake-air"])
+\* @type: ($wakestate, Str) => $wakestate;
 Poll(v, outcome) ==
   CASE v.phase = "wake" -> FinishWake(v, outcome)
     [] v.phase = "listen" -> ListenPoll(v)

@@ -4,6 +4,22 @@
 
 Models written from the public standards only, checked against the C code.
 
+## Inductive TLA+ safety checks
+
+The following checks cover arbitrarily long executions of the indicated models, not the firmware or RF.
+Apalache 0.63.0 checks `Init => Invariant` at length zero, then `IndInv /\ Next => Invariant'` at length
+one. `IndInv` generates arbitrary typed states satisfying the invariant, not states reached by a short run.
+Stuttering preserves state invariants. Each mutant must violate the named property in the successor of
+the same induction check. A tool, parse, or type error does not count. The runner leaves logs and mutant
+traces under `build/formal/induction/`.
+
+Use the official Apalache 0.63.0 release under `~/.local/share` or set `APALACHE` to the absolute path of
+its `apalache-mc` launcher. Run the commands below from the repository root.
+
+| Property | Model scope | Rerun | Mutant rejected |
+|---|---|---|---|
+| `SyncWindow` | `Wake`, all five scenarios, 360 ms fix enabled, arbitrary natural attempt budget | `formal/check_induction.sh SyncWindow` | 600 ms timer leaves a sent wake listening at 360 ms |
+
 ## DMR FEC and CRC codes (`lean/`, ETSI TS 102 361-1 V2.7.1 Annex B)
 
 `DmrFec/Spec.lean` restates tables B.11 to B.18 and clauses B.3.6 to B.3.8. `DmrFec/Props.lean` proves, by evaluation

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Keep listening for the stock 600 ms instead of 360 ms.
+--- Wake.tla
++++ Wake.tla
+@@ -1 +1 @@
+-Listen == IF FixTimer THEN 12 ELSE 20        \* 360 ms ETSI vs 600 ms stock
++Listen == IF FixTimer THEN 20 ELSE 20        \* 600 ms even with the fix selected
