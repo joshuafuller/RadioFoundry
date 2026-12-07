@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 The RadioFoundry Authors
 import DmrFec.T3Pdu
+import DmrFec.Crc
 
 /-!
 TS 102 361-1 V2.7.1 clauses 8.2.1, 9.2.1, 9.2.4, 9.2.6 and 9.2.9--9.2.13.
@@ -136,6 +137,42 @@ def uniformDataType : List Nat → Bool
 
 example : uniformDataType [7, 7, 7] := by native_decide
 example : !uniformDataType [7, 8] := by native_decide
+
+/-! The data-service API boundary: addressing and complete rate-1/2 short-data framing. -/
+def serviceForUs (ownId talkGroup src dst : Nat) (group member : Bool) : Bool :=
+  src != ownId && if group then talkGroup != 0 && dst == talkGroup || member else dst == ownId
+
+def addressedForUs (ownId talkGroup src dst : Nat) (group member : Bool) : Bool :=
+  src != ownId && if group then dst == 0xffffff || talkGroup != 0 && dst == talkGroup || member else dst == ownId
+
+example : !serviceForUs 1 9 2 0xffffff true false := by native_decide
+example : addressedForUs 1 9 2 0xffffff true false := by native_decide
+
+def framedBurst (dataType : Nat) (payload : List Nat) : List Nat :=
+  [dataType, payload.length] ++ payload
+
+def unconfirmedPayload (data : List Nat) (width : Nat) : List Nat :=
+  let blocks := (data.length + 4 + width - 1) / width
+  let padded := data ++ List.replicate (blocks * width - 4 - data.length) 0
+  padded ++ messageCrcOctets (messageCrc32 padded)
+
+def serviceShortCurrent (group : Bool) (dst src : Nat) (data : List Nat) : List Nat :=
+  let pad := 12 - 4 - data.length
+  let header := Header.unconfirmed (if group then 1 else 0) 0 pad 10 dst src 1 1 0
+  [1, 2] ++ framedBurst 6 (encode header) ++ framedBurst 7 (unconfirmedPayload data 12)
+
+def serviceShortRaw (group : Bool) (dst src : Nat) (data : List Nat) : List Nat :=
+  let padBits := 8 * (12 - 4 - data.length)
+  let header := Header.short 14 (if group then 1 else 0) 0 1 10 dst src 0 0 1 padBits
+  [1, 2] ++ framedBurst 6 (encode header) ++ framedBurst 7 (unconfirmedPayload data 12)
+
+example : serviceShortCurrent false 0x010203 0x040506 [0xaa, 0xbb, 0xcc] !=
+    serviceShortRaw false 0x010203 0x040506 [0xaa, 0xbb, 0xcc] := by native_decide
+
+def serviceUdpBursts (preambles payloadOctets : Nat) : Nat :=
+  preambles + 1 + blocksFor (20 + 8 + payloadOctets) 12
+
+example : serviceUdpBursts 2 1 = 6 := by native_decide
 
 /-- Fields exposed by `dmrDataRxBurst`, followed by the two LLIDs. The first octet is its result:
 zero while blocks remain, one for a header-only packet. -/

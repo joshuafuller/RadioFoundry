@@ -1692,6 +1692,66 @@ The complete gate agrees on 149,963 vectors, including 3,647 in this extension. 
 formal/mutants/pdata.tsv` kills all ten sizing, IP/UDP, P_HEAD and terminator mutants. These checks stop at PDU octets
 and service state: they do not establish RF interoperability, scheduling, proprietary cipher compatibility or product
 application payload semantics.
+
+## Data-service addressing, replies and API bearer
+
+`DataPdu.lean` and the `pdata_service_*` rows compare the remaining high-value `dmrDataService.c` decisions at the
+service boundary. They cover receive ownership, reply admission and the four-entry queue, transparent burst lists,
+rate-1/2 short-data framing, unconfirmed UDP construction and completion, retry exhaustion, and emergency-alarm
+admission and receive routing. The 24 rows are:
+
+| Vector kind | Count | C path |
+|---|---:|---|
+| `pdata_service_for_us` | 6 | own echo, individual, talkgroup, receive-list and all-call addressing |
+| `pdata_service_short`, `pdata_service_bursts` | 3 | service-built short data and transparent burst-list copy |
+| `pdata_service_reply`, `pdata_service_queue_reply` | 6 | ACK/NACK/selective-ACK admission and reply queue state |
+| `pdata_service_udp`, `pdata_service_udp_states` | 3 | configured preambles, decoded UDP fields, completion, timeout and give-up results |
+| `pdata_service_emergency_tx`, `pdata_service_emergency_rx` | 6 | transmit admission, group/individual routing and supported FIDs |
+
+Each UDP vector carries the service's configured preamble count and its initial IPv4 Identification. The C harness
+checks the preamble value against `DMR_DATA_SMS_PREAMBLES` and resets the private identification counter before every
+IPv4-producing vector, so vector order cannot change later rows. Two preamble CSBKs are not a finding: TS 102 361-2
+§7.1.2.5 permits them to improve data delivery, and §7.2.7 defines their count. Identification increment policy is
+also not fixed by TS 102 361-3 §7.2.2.5, which requires only that the transmitted 16-bit value be reconstructed.
+
+`DataService.tla` checks addressing, required individual replies, the four-entry queue bound, and UDP request results.
+`DataServiceFixed.cfg` completes all 243 reachable states at depth 16. The current-C control config reaches the
+all-call counterexample in two states. `DataServiceKnownAnswer.cfg` also fails in two states, as required.
+
+### Finding: conventional group data rejects the non-partitioned all-call
+
+TS 102 361-1 Annex A says systems without partitioned addressing “shall use FFFFFF16 to address everybody on the
+system.” With source `040506`, destination `FFFFFF`, group set, own ID `010203`, talkgroup 9 and no receive-list
+membership, `isForUs` returns false:
+
+```
+group=1 dst=ffffff accepted=0 expected=1
+probe_exit=1
+```
+
+[`probes/data_service_all_call.c`](probes/data_service_all_call.c) is the failing scratch host test. This proves the
+service discards a valid non-partitioned all-call packet before application delivery; it does not prove an RF peer sent
+one or that partitioned all-call ranges are supported.
+
+### Finding: raw short-data API emits the unconfirmed IP header
+
+TS 102 361-3 §6.2.1 assigns raw data the `R_HEAD` PDU with DPF `1110` (14). `dmrDataServiceSendShortData`, documented
+as raw data, instead calls the general unconfirmed builder and emits `U_HEAD`, DPF 2. `serviceShortCurrent` and
+`serviceShortRaw` distinguish the complete header and payload framing, and the C probe reports:
+
+```
+queued=1 bursts=2 dpf=2 expected=14
+probe_exit=1
+```
+
+[`probes/data_service_raw_header.c`](probes/data_service_raw_header.c) is the failing scratch host test. The blocks and
+CRC-32 are otherwise rate-1/2 unconfirmed framing; the counterexample is the service header, not payload corruption.
+
+The complete gate agrees on 153,540 vectors, including 3,671 `pdata_*` rows. `formal/mutate.sh
+formal/mutants/data_service.tsv` kills all ten addressing, reply, short-data, UDP and emergency mutants. The checks
+stop at service state and built/decoded PDUs; they do not establish RF interoperability, scheduling or application
+payload semantics.
+
 ## DMR modem event contract
 
 [`ModemContract.tla`](tla/ModemContract.tla) models the common `hal_dmr_modem` behavior implemented by the
