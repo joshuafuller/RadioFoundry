@@ -174,6 +174,23 @@ def serviceUdpBursts (preambles payloadOctets : Nat) : Nat :=
 
 example : serviceUdpBursts 2 1 = 6 := by native_decide
 
+private def chainFollowers : List Nat → Nat → Nat
+  | _, 0 => 0
+  | [], _ => 0
+  | delivery :: rest, left =>
+      if delivery == 1 then 0 else 1 + chainFollowers rest (left - 1)
+
+/-- Explicit delivery policy: 1 is confirmed and 2 is unconfirmed. Confirmed packets use stop-and-wait. -/
+def serviceIpChainTaken (enabled : Bool) : List Nat → Nat
+  | [] => 0
+  | delivery :: rest =>
+      if delivery == 1 || !enabled then 1 else 1 + chainFollowers rest 7
+
+example : serviceIpChainTaken true [2, 2, 2] = 3 := by native_decide
+example : serviceIpChainTaken true [1, 2, 2] = 1 := by native_decide
+example : serviceIpChainTaken true [2, 1, 2] = 1 := by native_decide
+example : serviceIpChainTaken false [2, 2, 2] = 1 := by native_decide
+
 /-- Fields exposed by `dmrDataRxBurst`, followed by the two LLIDs. The first octet is its result:
 zero while blocks remain, one for a header-only packet. -/
 def observation : Header → List Nat

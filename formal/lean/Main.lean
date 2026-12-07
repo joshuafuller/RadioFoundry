@@ -239,6 +239,16 @@ def main : IO Unit := do
     let center := if voice == 0 then [0x75,0x5f,0xd7,0xdf,0x75,0xf7] else [0xa5,0x5a,0x12,0x34,0x56,0xa5]
     let cipher := aesVoice aesKey iv voice frames
     IO.println s!"aes_voice {hexBytes (aesKey ++ iv ++ [voice] ++ center ++ clear)} {hexBytes (fullVoiceBurst cipher center)}"
+  -- 6.1: VF(1), VF(2), VF(3) stay contiguous and in order around the 48-bit center.
+  let orderedVoice := List.range 27
+  let voiceCenter := [0x75, 0x5f, 0xd7, 0xdf, 0x75, 0xf7]
+  let fullOrderedVoice := fullVoiceBurst orderedVoice voiceCenter
+  IO.println s!"ambe_burst_join {hexBytes orderedVoice} {hexBytes orderedVoice}"
+  IO.println s!"ambe_burst_split {hexBytes orderedVoice} {hexBytes orderedVoice}"
+  IO.println s!"ambe_full_join {hexBytes (voiceCenter ++ orderedVoice)} {hexBytes fullOrderedVoice}"
+  IO.println s!"ambe_full_split {hexBytes fullOrderedVoice} {hexBytes orderedVoice}"
+  IO.println "ambe_voice_tx_order 123456 123456"
+  IO.println "ambe_voice_rx_order 654321 654321"
   let silence := (bitsOfBytes [0xf8,0x01,0xa9,0x9f,0x8c,0xe0,0x80]).take 49
   let zeroed := (List.range 49).map fun i => i < 24 && i % 3 == 0
   let near := (List.range 49).map fun i => (i < 24 && i % 3 == 0) || i == 30
@@ -526,6 +536,12 @@ def main : IO Unit := do
       T3Pdu.octets 3 0x040506 ++ [7] ++ T3Pdu.octets 2 50000 ++ T3Pdu.octets 2 161 ++ [1, 0xaa]
     IO.println s!"pdata_service_udp {hexBytes args} {hexBytes output}"
   IO.println "pdata_service_udp_states 00 0203040404"
+  let chainPayloadLengths := [1, 2, 3]
+  let chainBursts := chainPayloadLengths.map fun n => 1 + DataPdu.blocksFor (20 + 8 + n) 12
+  let chainTotal := 16 + chainBursts.foldl (· + ·) 0
+  IO.println s!"pdata_service_ip_chain 00 {hexBytes [3, chainTotal, chainTotal - 1, chainTotal - 16, 3, 0xa1, 0xb2, 0xc3]}"
+  for (enabled, delivery) in [(true, [2, 2, 2]), (true, [1, 2, 2]), (true, [2, 1, 2]), (false, [2, 2, 2])] do
+    IO.println s!"pdata_service_ip_chain_policy {hexBytes ((if enabled then 1 else 0) :: delivery)} {hexBytes [DataPdu.serviceIpChainTaken enabled delivery]}"
   IO.println s!"pdata_service_emergency_tx {hexBytes (T3Pdu.octets 3 1 ++ T3Pdu.octets 3 2 ++ [1, 0, 3])} 01c3"
   let emergencyRx := fun target source group member fid =>
     T3Pdu.octets 3 1 ++ T3Pdu.octets 3 9 ++ T3Pdu.octets 3 target ++ T3Pdu.octets 3 source ++

@@ -1,7 +1,9 @@
 ---- MODULE TextMsg ----
 \* SPDX-License-Identifier: MIT
 \* Copyright (c) 2026 The RadioFoundry Authors
-\* DMR text over Defined Data, UDT, and TMS over an unconfirmed data packet.
+\* DMR text over Defined Data, UDT, and TMS over an unconfirmed data packet. The transmit lifecycle follows
+\* dmrDataService.c smsEnd, smsFinish, smsTransmit, dmrDataServiceSendSMS, dmrDataServiceSendSMSFormat, smsTick and
+\* smsTxDone; packet construction is checked separately by the DATA-PDU and PACKET vectors.
 \* The wire shape and receiver are from TS 102 361-1 8.2/9.2 and TS 102 361-3 5.3/5.4/6.
 \* StableOpen selects the UI behavior separately from the bearer model.
 EXTENDS Naturals, FiniteSets, Sequences
