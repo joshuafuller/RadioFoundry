@@ -61,6 +61,10 @@ def main : IO Unit := do
       seed := s
       let p := (m.foldl (fun a b => a * 256 + b) 0) % 2 ^ 17
       IO.println s!"cachil {hex (tact * 2 ^ 17 + p)} {hex (bitsToNat (cachInterleave (natBits 7 tact) (natBits 17 p)))}"
+  IO.println s!"bs_idle d2 {hexBytes bsIdleInfo}"
+  for d in List.range 16 do
+    let p := (d * 0x1234 + 0x55) % 2 ^ 17
+    IO.println s!"bs_cach {hex (d * 2 ^ 17 + p)} {hex (bsCach (d / 8) ((d / 4) % 2) (d % 4) p)}"
   -- BPTC(196,96) (B.1.1): R(3)-R(0) in the first hex digit, then the 12 payload octets; out: the 33-octet burst
   for t in List.range 400 do
     let (m, s) := randBytes seed 12

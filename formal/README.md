@@ -932,6 +932,55 @@ java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock 
   -metadir build/formal/tlc-HotspotNetControl -config HotspotNetControl.cfg HotspotNet
 ```
 
+## Split-duplex BS outbound
+
+[`BsOutbound.tla`](tla/BsOutbound.tla) follows `bsOutboundPush`, `bsOutboundSetAt`,
+`bsOutboundSetShortLc`, `bsOutboundNext`, and the split-hotspot `net_burst`, `tx_feed`, and `tx_poll` handoff. A
+modeled step is one 30 ms outbound opportunity. The model checks the continuous TS1/TS2 sequence and TC label from
+TS 102 361-1 V2.7.1 §§5.1.1 and 9.3.9; the delayed, aligned inbound AT mapping from §§4.5, 6.3 and table 5.1;
+and the four-CACH first/continuation/continuation/last Short LC sequence from §7.1.4. The activity value is a
+snapshot supplied by the host, so a change after the first fragment is queued for the next complete Short LC rather
+than spliced into the current one.
+
+Idle opportunities contain the exact PR FILL from §7.3 and table D.2, with Data Type Idle. An open voice stream
+continues with silence during a short host gap, closes with its header's LC after the loss timeout, and then returns to
+Idle. A new network header clears the assembled embedded-LC cache, so a stale voice-A fragment cannot override that
+header. These checks cover §5.1.2.3 and TS 102 361-2 V2.5.1 §§5.1.1.2, 5.1.1.3 and 5.2.1.1. The model also
+checks activation and requested downlink stop across both the core and modem queues.
+
+| Config | TLC result |
+|---|---|
+| `BsOutboundControl.cfg` | C behavior. `GracefulStopDropsNothing` fails after 7 states: the header, voice A, and terminator have left `bsOutbound`, but all three remain in the modem queue when unkey drops them. |
+| `BsOutboundFixed.cfg` | Pass, 61 distinct states, depth 16. The abstract stop waits for the modem queue as well as `bsOutbound`. |
+| `BsOutboundKnown.cfg` | Known answer. `TcLabelsFollowing` fails after 3 states when the first TS1 CACH is deliberately labeled TS2. |
+
+The temporary host probe used the real split-hotspot entry points and simulated modem queue, then was removed. Just
+before `DMR_START 00`, it reported `keyed=1 driver_q=2 air=0`; after the stop request it still reported
+`keyed=1 driver_q=2 air=0`, and its final air record was `air=1 headers=1 terminators=0`. `tx_feed` had removed the
+call tail from `bsOutbound`, so `bsOutboundBusy` became false. `tx_poll` then called `bs_key(false)`, whose driver
+contract discards the still-buffered bursts. The requested graceful stop therefore can lose voice and the required
+terminator, contrary to the continuous outbound and complete-superframe/terminator rules in TS 102 361-1
+§§4.5 and 5.1.2.3 and TS 102 361-2 §§5.1.1.2 and 5.2.1.1. The fixed configuration is an abstract repair,
+not a firmware patch.
+
+`DmrFec/BsOutbound.lean` adds one vector for the 96 Idle information bits and 16 vectors for the complete CACH
+composition over every AT, TC and LCSS value. It reuses the existing proved Hamming (7,4), CACH interleaver, and
+Short LC definitions. `run_fec.sh` compares those 17 values with `BS_IDLE_INFO` and `dmrCachBuild`; all agree.
+
+The model is a bounded scripted abstraction of the named C state transitions. It does not prove RF timing, modem
+latency, arbitrary host command order, whether a host-provided Activity Update is truthful, or hardware queue
+drain behavior beyond the documented destructive unkey contract.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundControl -config BsOutboundControl.cfg BsOutbound
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundFixed -config BsOutboundFixed.cfg BsOutbound
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-BsOutboundKnown -config BsOutboundKnown.cfg BsOutbound
+```
+
 ## Hotspot RF uplink
 
 [`HotspotUplink.tla`](tla/HotspotUplink.tla) starts with RF calls and switches only the firmware transducer: the
