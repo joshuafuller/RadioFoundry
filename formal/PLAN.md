@@ -15,7 +15,7 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 5 | BPTC(196,96) encode, interleave, decoder contract | Lean + C | B.1.1 | `dmrFecBptc*` | high: every header, CSBK, data block | low | done |
 | 6 | CRC-9, CRC-32, RC 7-bit CRC, data type CRC masks at every call site | Lean + audit | B.3.9, B.3.10, B.3.12, B.3.13 | `dmrData.c`, `t3_*`, `dmrFec.c` | medium | low | done: CRC-32 order agrees in last PDUs at all three rates |
 | 7 | Slot type and EMB fields (CC, DT, PI, LCSS) | Lean | 9.3.3, 9.3.6 | `dmrFec.c` | high | low | done |
-| 8 | LC PDUs: FLCO, service options, addresses; talker alias; GPS Info | Lean | 361-2 7.1, 7.2 | `dmr_lc.c` | high, user visible | medium | done (Codex lane): alias length counted in characters, 361-2 7.2.19 says code units |
+| 8 | LC PDUs: FLCO, service options, addresses; talker alias; GPS Info | Lean | 361-2 7.1, 7.2 | `dmr_lc.c` | high, user visible | medium | done: alias length counted in characters, 361-2 7.2.19 says code units |
 | 9 | Confirmed data: block serial numbers, CRC-9, retries, SARQ | TLA+ | 361-1 9.2, 361-3 | `dmrData.c`, `dmrDataService.c` | high | medium | done: sender reuses a failed packet's N(S) (C confirmed); receiver forgets a sender after 4 others (C confirmed, rare) |
 | 19 | Text messages: short data, TMS responses, retries, reassembly and inbox actions | TLA+ | 361-1 8.2/9.2, 361-3 5.3/5.4/6 | `dmrData.c`, `dmrDataService.c`, message UI | high | medium | done: radio path holds; a new arrival retargets the open message's Reply/Delete (C confirmed) |
 | 10 | Rate 3/4 trellis encode and decode | Lean + C | B.2.4 | `core/fec/trellis.c`, `core/hotspot/dmrDataFrame.c` | medium | medium | done: both copies agree under errors, hotspot accepts a detectable wrong block |
