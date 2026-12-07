@@ -39,13 +39,13 @@ diff or TLA+ model with mutants or a known-answer config.
 
 | Spec clause | Implemented | Proved |
 |---|---|---|
-| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | partial (BPTC encoder vectors; decoder gaps remain) |
+| 361-1 Annex B (FEC, CRCs, interleaves, trellis) | yes | yes (Lean/C vectors and decoder contracts, including RC Single Burst BPTC) |
 | 361-1 9.1, 9.3 sync, EMB, slot type, CACH, IEs | yes | yes for the fields above |
 | 361-1 7.1 LC structure | yes | yes |
 | 361-1 7.2 CSBK, 7.4 MBC | yes (data, Tier III, hotspot) | partial (Tier III PDU vectors; supplementary-service behavior) |
 | 361-1 7.3 / D.2 idle message | not found | - |
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
-| 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info only |
+| 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | partial (Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |

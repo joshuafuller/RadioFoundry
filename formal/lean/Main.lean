@@ -114,6 +114,14 @@ def main : IO Unit := do
     IO.println s!"rc_info {hex command} {hex (rcInfo command)}"
   for info in List.range 2048 do
     IO.println s!"rc_info_decode {hex info} {rcInfoDecode info}"
+  -- B.2.2.2: every command and every received word through the promised three-bit correction radius.
+  for command in List.range 16 do
+    let field := rcEncode command
+    IO.println s!"rc_bptc_enc {hex command} {hex field}"
+    for errors in rcErrorMasks3 do
+      let received := field ^^^ errors
+      let result := (rcDecode received).getD (4, 0)
+      IO.println s!"rc_bptc_dec {hex received} {hex (16 * result.1 + result.2)}"
   -- B.2.4: 196 bits in air order, with a zero low nibble to finish the last hex octet.
   let packDibits (d : List Nat) := hexBytes ((List.range 25).map fun i =>
     ((d.drop (4 * i)).take 4 ++ (if i == 24 then [0, 0] else [])).foldl (fun a b => 4 * a + b) 0)

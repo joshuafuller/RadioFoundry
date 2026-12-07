@@ -67,9 +67,10 @@ java -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock \
 | RS (12,9) parity | zero, 36 single-octet, 500 random | `dmr_rs129_parity` |
 | CRC-8 (Short LC) | 500 random | `dmrShortLcCrc8` |
 | CRC-CCITT | 500 random of 10 and 12 octets | `dmr_crc_ccitt` |
+| RC Single Burst BPTC | all 16 commands; every received field through three bit errors | `dmrFecRcEncode`, `dmrFecRcDecode` |
 
-Not yet covered: Hamming (16,11,4) (no separate C function), decoders, masks (B.3.12), CRC-9, CRC-32, the 7-bit CRC,
-the 5-bit checksum, BPTC and interleaving, the rate 3/4 trellis.
+The sections below extend these first comparisons to decoders, masks, the remaining CRCs, BPTC and interleaving,
+and the rate 3/4 trellis.
 
 **Check of the check (2026-12-06):** 10 single-constant mutants of the C (Hamming columns, Golay and QR generators, an
 RS coefficient, the CRC-CCITT polynomial and inversion, the CRC-8 polynomial, the TACT and Hamming (17,12) polynomials)
@@ -217,9 +218,32 @@ remainder `4f576811` and last PDU `01000000000000001168574f` in both Lean and C.
 agree. These are PDU octets before FEC, not four contiguous octets in the modulated burst.
 
 The Lean proof checks that undoing the CRC-9 inversion makes the codeword divisible by the generator for every
-nine-bit message. The RC comparison stops at the 11-bit information word, before Hamming coding and interleaving.
+nine-bit message. The RC information-word comparison is separate from the Single Burst BPTC comparison below.
 Flipping bit 0 of the Lean RC mask made 48 vectors disagree. `formal/mutate.sh formal/mutants/crc.tsv` killed all
 11 C mutants, including both new trailer-order mutants.
+
+## Reverse Channel Single Burst BPTC
+
+`DmrFec/Rc.lean` models TS 102 361-1 V2.7.1 B.2.2.2, figure B.4A and tables B.5A/B.5B. It places the 11 RC bits in
+a Hamming(16,11,4) row, places each bit's complement below it for odd column parity, and maps matrix index `i` to
+interleave index `i × 17 mod 32`. TX(31), the first transmitted bit, is bit 31 of the resulting word.
+
+| Lean property | Exhaustive scope | Result |
+|---|---:|---:|
+| Raw RC BPTC minimum distance | all 2,048 information words | 8 |
+| Encode/decode round trip | all 16 CRC-valid commands | pass |
+| Decoder correction contract | all error masks of weight 0–3 for all 16 commands | 87,824 / 87,824 pass |
+
+| Vector kind | Count | C function | Agree | Disagree |
+|---|---:|---|---:|---:|
+| `rc_bptc_enc` | 16 | `dmrFecRcEncode` | 16 | 0 |
+| `rc_bptc_dec` | 87,824 | `dmrFecRcDecode` | 87,824 | 0 |
+
+The full gate agreed on 136,934 vectors, including 87,840 for this lane. Distance 8 supports correction through three
+bits, and the C API accepts exactly that radius. `formal/mutate.sh formal/mutants/rc.tsv` killed 5 / 5 encoder and decoder
+mutants: a Hamming parity bit, odd column parity, the interleave multiplier, the distance-three boundary, and command
+15 coverage. These checks end at the 32-bit RC field. The surrounding EMB field, modem behavior, RF timing and
+interoperability are not proved here.
 
 ## Rate 3/4 trellis
 

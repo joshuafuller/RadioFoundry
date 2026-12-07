@@ -284,6 +284,16 @@ int main(void)
 			printf("%x\n", dmrFecRcInfo((uint8_t)m));
 		else if (!strcmp(code, "rc_info_decode"))
 			printf("%d\n", dmrFecRcInfoDecode((uint16_t)m));
+		else if (!strcmp(code, "rc_bptc_enc"))
+			printf("%x\n", dmrFecRcEncode((uint8_t)m));
+		else if (!strcmp(code, "rc_bptc_dec")) {
+			uint8_t command;
+			int errors = dmrFecRcDecode((uint32_t)m, &command);
+			if (errors < 0)
+				puts("rejected");
+			else
+				printf("%x\n", 16 * errors + command);
+		}
 	else if (!strcmp(code, "trellis34_enc") || !strcmp(code, "trellis34_frame")) {
 		dmrBurst_t burst = {.dataType = DMR_TYPE_RATE_3_4, .length = 18};
 		uint8_t packed[25] = {0};

@@ -6,6 +6,7 @@ import DmrFec.Embedded
 import DmrFec.Bptc
 import DmrFec.Fields
 import DmrFec.Crc
+import DmrFec.Rc
 import DmrFec.Trellis
 import DmrFec.Lc
 import DmrFec.T3Pdu

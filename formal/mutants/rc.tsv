@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Reverse Channel Single Burst BPTC (B.2.2.2)
+RC flips one Hamming parity bit	core/dmr/fec/dmrFec.c	dmrFecHamming15113Encode(dmrFecRcInfo(command))	dmrFecHamming15113Encode(dmrFecRcInfo(command)) ^ 1u
+RC uses even column parity	core/dmr/fec/dmrFec.c	uint32_t v = (i & 1) ? (bit ^ 1u) : bit;	uint32_t v = bit;
+RC interleave multiplier 19	core/dmr/fec/dmrFec.c	(31 - ((i * 17) % 32))	(31 - ((i * 19) % 32))
+RC excludes distance three	core/dmr/fec/dmrFec.c	int best = 33, bestCommand = 0;	int best = 3, bestCommand = 0;
+RC omits command 15	core/dmr/fec/dmrFec.c	for (uint8_t c = 0; c < 16; c++)	for (uint8_t c = 0; c < 15; c++)
