@@ -7,10 +7,15 @@
 \* dmr_call.c does not call dmr_emb_rx_push or dmr_emb_lc_decode_bits. The software reassembler is on the hotspot host
 \* path (EmbRx.tla), not this path. No stale chip RAM, undetected bit errors, or out-of-order reports are injected.
 EXTENDS Naturals, Sequences
-CONSTANTS Scenario, Losses, FixGap, FixDataEnd, BreakEarly
+CONSTANTS Scenario, Losses, FixGap, FixDataEnd, BreakAllCall, BreakEarly, BreakAccept
 None == <<>>
 Alpha == <<9997030, 91, "group">>
 Bravo == IF Scenario = "handoff" THEN <<9997031, 91, "group">> ELSE <<9997031, 9997041, "private">>
+Charlie == <<9997032, 92, "group">>
+Echo == <<9997041, 91, "group">>
+HighGroup == <<9997033, 16777200, "group">> \* 0xFFFFF0 is an ordinary ID in the non-partitioned scheme.
+AllGroup == <<9997034, 16777215, "group">>
+AllUnit == <<9997035, 16777215, "private">>
 Burst(k, lc, i) == [kind |-> k, lc |-> lc, idx |-> i]
 SF(lc) == [i \in 1..6 |-> Burst("voice", lc, i - 1)]
 H(lc) == Burst("header", lc, 0)
@@ -25,19 +30,37 @@ Air == <<H(Alpha)>> \o SF(Alpha) \o
        CASE Scenario = "handoff" -> SF(Bravo) \o <<T(Bravo)>>
          [] Scenario = "data" -> <<Burst("data head", None, 0)>> \o
                                  [i \in 1..7 |-> Burst("data block", None, 0)]
+         [] Scenario = "filter" -> <<T(Alpha), H(Charlie)>> \o SF(Charlie) \o <<T(Charlie), H(Echo)>> \o
+                                    SF(Echo) \o <<T(Echo), H(HighGroup)>> \o SF(HighGroup) \o
+                                    <<T(HighGroup), H(AllGroup)>> \o SF(AllGroup) \o
+                                    <<T(AllGroup), H(AllUnit)>> \o SF(AllUnit) \o
+                                    <<T(AllUnit), H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
+         [] Scenario = "monitor" -> <<T(Alpha), H(Charlie)>> \o SF(Charlie) \o <<T(Charlie)>>
          [] Scenario = "timeout" -> <<H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
          [] OTHER -> <<T(Alpha), H(Bravo)>> \o SF(Bravo) \o <<T(Bravo)>>
 Fade == 7  \* default 390 ms, first expired sample on this grid is 420 ms (7 same-slot opportunities)
 End == Len(Air) + Fade
 At(n) == IF n \in 1..Len(Air) THEN Air[n] ELSE Quiet
 NoLate == [last |-> 0, idx |-> 0, pair |-> FALSE, held |-> None]
-NoRx == [lc |-> None, last |-> 0, le |-> NoLate, term |-> None, termAt |-> 0]
-VARIABLES t, rx, frags, headers, complete, heard, lastVoice
-vars == <<t, rx, frags, headers, complete, heard, lastVoice>>
-Init == t = 0 /\ rx = NoRx /\ frags = {} /\ headers = {} /\ complete = {} /\ heard = FALSE /\ lastVoice = 0
+NoRx == [lc |-> None, play |-> FALSE, last |-> 0, le |-> NoLate, term |-> None, termAt |-> 0]
+VARIABLES t, rx, frags, headers, complete, heard, lastVoice, monitor
+vars == <<t, rx, frags, headers, complete, heard, lastVoice, monitor>>
+Init == t = 0 /\ rx = NoRx /\ frags = {} /\ headers = {} /\ complete = {} /\ heard = FALSE /\
+        lastVoice = 0 /\ monitor = FALSE
 
-Close(r) == [r EXCEPT !.lc = None, !.le = NoLate]
-Take(r, lc, n) == [r EXCEPT !.lc = lc, !.last = n, !.le = NoLate]
+\* dmr_call.c group_listened/own_echo/rx_accept. Group 91 is selected/listed, 9997041 is this MS,
+\* and Echo is the recent repeater copy of this MS's own over. Digital monitor widens addressing, not echo policy.
+CurrentEligible(lc, mon) == lc # None /\ lc # Echo /\
+  IF lc[3] = "group" THEN mon \/ lc[2] \in {91, 16777215}
+  ELSE mon \/ lc[2] \in {9997041, 16777215}
+RequiredEligible(lc, mon) == lc # None /\ lc # Echo /\
+  IF lc[3] = "group" THEN mon \/ lc[2] \in {91, 16777215}
+  ELSE mon \/ lc[2] \in {9997041, 16777215}
+FirmwareAccept(lc, mon) == BreakAccept \/ (CurrentEligible(lc, mon) /\
+  (~BreakAllCall \/ lc[2] # 16777215))
+
+Close(r) == [r EXCEPT !.lc = None, !.play = FALSE, !.le = NoLate]
+Take(r, lc, n) == [r EXCEPT !.lc = lc, !.play = FirmwareAccept(lc, monitor), !.last = n, !.le = NoLate]
 Late(r, b, lc, n) ==
     LET prev == IF n - r.le.last >= Fade THEN NoLate ELSE r.le
         follows == prev.last # 0 /\ b.idx = (prev.idx + 1) % 6
@@ -84,10 +107,18 @@ Step(got) ==
           /\ complete' = IF finished THEN complete \cup {b.lc} ELSE complete
           /\ lastVoice' = IF got /\ (voice \/ b.kind = "header") THEN n ELSE lastVoice
           /\ rx' = IF got THEN Deliver(before, b, decoded, n) ELSE before
+          /\ UNCHANGED monitor
 
 Receive == t < Len(Air) /\ Step(TRUE)
 Lose == (t >= Len(Air) \/ Losses) /\ Step(FALSE)
-Next == Receive \/ Lose \/ (t = End /\ UNCHANGED vars)
+\* dmr_call_configure -> rx_recheck: widening filters starts an already identified RXC_OTHER call.
+EnableMonitor ==
+    /\ Scenario = "monitor" /\ ~monitor
+    /\ monitor' = TRUE
+    /\ rx' = IF rx.lc # None /\ ~rx.play /\ FirmwareAccept(rx.lc, TRUE)
+             THEN [rx EXCEPT !.play = TRUE] ELSE rx
+    /\ UNCHANGED <<t, frags, headers, complete, heard, lastVoice>>
+Next == Receive \/ Lose \/ EnableMonitor \/ (t = End /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
 \* TS 102 361-2 7.1.1.1/7.1.1.2 (tables 7.1/7.2): one PDU carries the LC opcode, destination and source.
@@ -111,4 +142,10 @@ DataEnds == (heard /\ At(t).kind = "data head") => rx.lc = None
 \* 361-2 5.2.1.3.3.10: "The CCL ends the call and transitions to the Out_of_Sync state". Fade is local policy,
 \* not ETSI call hangtime. Test the configured bound from the last voice or voice header, not from unrelated data.
 FadeBound == t - lastVoice >= Fade => rx.lc = None
+\* 361-2 5.2.1/5.2.2 addressing: only selected/listed group calls, all calls, and individual calls to this MS play.
+OnlyEligiblePlays == ~rx.play \/ RequiredEligible(rx.lc, monitor)
+\* 361-1 Annex A: in a non-partitioned system, only 0xFFFFFF addresses every MS.
+AddressedPlays == rx.lc = None \/ ~RequiredEligible(rx.lc, monitor) \/ rx.play
+\* Product digital-monitor behavior: widening the filter rechecks the current identified call without a retune.
+MonitorRechecks == Scenario # "monitor" \/ ~monitor \/ rx.lc = None \/ ~RequiredEligible(rx.lc, TRUE) \/ rx.play
 ====

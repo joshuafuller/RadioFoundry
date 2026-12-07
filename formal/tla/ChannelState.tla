@@ -7,7 +7,7 @@
 EXTENDS Naturals
 
 CONSTANTS FirmwareTargetDuringTx, MutCarry, MutStaleSwitch, MutTxRetune, MutKeepRx,
-          MutMonitor, MutContactSlot
+          MutMonitor, MutContactSlot, MutModem
 
 None == "none"
 A == "A"
@@ -19,6 +19,7 @@ Tx == "tx"
 NoManual == [id |-> 0, ts |-> 0, origin |-> None]
 NoTx == [mode |-> None, cc |-> 0, ts |-> 0, target |-> 0]
 NoRf == [mode |-> None, cc |-> 0, ts |-> 0]
+NoEngine == [running |-> FALSE, ccFilter |-> 16, lockSlot |-> 0]
 
 ChA == [mode |-> "DMR", cc |-> 1, ts |-> 1, target |-> 101, listen |-> {111}]
 ChB == [mode |-> "DMR", cc |-> 2, ts |-> 2, target |-> 202, listen |-> {222}]
@@ -56,10 +57,18 @@ Applied(c, iv, v, man, tc, tts, tm, mon) ==
                    tm, IF MutMonitor THEN FALSE ELSE mon)
   IN a
 
+\* radio_sm dmr_begin/dmr_reconfigure/dmr_end and dmr_call start/stop/modem_apply. Monitor widens both filters;
+\* an ordinary repeater channel otherwise locks the selected color code and timeslot.
+EngineOf(a) == IF a.mode # "DMR" THEN NoEngine ELSE
+  [running |-> TRUE, ccFilter |-> IF a.anyCc THEN 16 ELSE a.cc,
+   lockSlot |-> IF a.bothTs THEN 0 ELSE a.ts]
+FirmwareEngine(a) == IF ~MutModem THEN EngineOf(a) ELSE
+  IF a.mode # "DMR" THEN NoEngine ELSE [running |-> TRUE, ccFilter |-> a.cc, lockSlot |-> a.ts]
+
 VARIABLES chan, isVfo, vfo, phase, manual, tempCc, tempTs, tempMode,
-          monitor, monitorOrigin, active, txState, rxRf
+          monitor, monitorOrigin, active, txState, rxRf, engine
 vars == <<chan, isVfo, vfo, phase, manual, tempCc, tempTs, tempMode,
-          monitor, monitorOrigin, active, txState, rxRf>>
+          monitor, monitorOrigin, active, txState, rxRf, engine>>
 
 Init ==
   /\ chan = A
@@ -75,6 +84,7 @@ Init ==
   /\ active = Applied(A, FALSE, Vfo0, NoManual, 16, 0, None, FALSE)
   /\ txState = NoTx
   /\ rxRf = NoRf
+  /\ engine = FirmwareEngine(active)
 
 TunePhase == IF phase = Rx /\ ~MutKeepRx THEN Idle ELSE phase
 MayRetune == phase # Tx \/ MutTxRetune
@@ -94,6 +104,7 @@ Switch(c, iv) ==
         /\ monitor' = mon
         /\ monitorOrigin' = monAt
         /\ active' = IF MutStaleSwitch THEN active ELSE next
+        /\ engine' = FirmwareEngine(IF MutStaleSwitch THEN active ELSE next)
   /\ phase' = TunePhase
   /\ rxRf' = IF phase' = Rx THEN rxRf ELSE NoRf
   /\ UNCHANGED <<vfo, txState>>
@@ -113,6 +124,7 @@ SetMode ==
      IN /\ vfo' = nv
         /\ tempMode' = ntm
         /\ active' = next
+        /\ engine' = FirmwareEngine(next)
   /\ manual' = NoManual
   /\ monitor' = FALSE
   /\ monitorOrigin' = None
@@ -129,6 +141,7 @@ SetCc ==
      IN /\ vfo' = nv
         /\ tempCc' = ntc
         /\ active' = Applied(chan, isVfo, nv, manual, ntc, tempTs, tempMode, monitor)
+        /\ engine' = FirmwareEngine(active')
   /\ phase' = TunePhase
   /\ rxRf' = IF phase' = Rx THEN rxRf ELSE NoRf
   /\ UNCHANGED <<chan, isVfo, manual, tempTs, tempMode, monitor, monitorOrigin, txState>>
@@ -142,6 +155,7 @@ SetTs ==
      IN /\ vfo' = nv
         /\ tempTs' = ntts
         /\ active' = Applied(chan, isVfo, nv, manual, tempCc, ntts, tempMode, monitor)
+        /\ engine' = FirmwareEngine(active')
   /\ phase' = TunePhase
   /\ rxRf' = IF phase' = Rx THEN rxRf ELSE NoRf
   /\ UNCHANGED <<chan, isVfo, manual, tempCc, tempMode, monitor, monitorOrigin, txState>>
@@ -157,6 +171,7 @@ ChooseTarget(id, slot) ==
      IN /\ manual' = man
         /\ vfo' = nv
         /\ active' = next
+        /\ engine' = FirmwareEngine(next)
         /\ phase' = IF phase = Rx /\ rfChange /\ ~MutKeepRx THEN Idle ELSE phase
   /\ rxRf' = IF phase' = Rx THEN rxRf ELSE NoRf
   /\ UNCHANGED <<chan, isVfo, tempCc, tempTs, tempMode, monitor, monitorOrigin, txState>>
@@ -171,6 +186,7 @@ ToggleMonitor ==
      IN /\ monitor' = mon
         /\ monitorOrigin' = origin
         /\ active' = Applied(chan, isVfo, vfo, manual, tempCc, tempTs, tempMode, mon)
+        /\ engine' = FirmwareEngine(active')
   /\ UNCHANGED <<chan, isVfo, vfo, phase, manual, tempCc, tempTs, tempMode, txState, rxRf>>
 
 StartRx ==
@@ -178,14 +194,14 @@ StartRx ==
   /\ phase' = Rx
   /\ rxRf' = [mode |-> active.mode, cc |-> active.cc, ts |-> active.ts]
   /\ UNCHANGED <<chan, isVfo, vfo, manual, tempCc, tempTs, tempMode,
-                  monitor, monitorOrigin, active, txState>>
+                  monitor, monitorOrigin, active, txState, engine>>
 
 EndRx ==
   /\ phase = Rx
   /\ phase' = Idle
   /\ rxRf' = NoRf
   /\ UNCHANGED <<chan, isVfo, vfo, manual, tempCc, tempTs, tempMode,
-                  monitor, monitorOrigin, active, txState>>
+                  monitor, monitorOrigin, active, txState, engine>>
 
 StartTx ==
   /\ phase \in {Idle, Rx}
@@ -193,14 +209,14 @@ StartTx ==
   /\ txState' = [mode |-> active.mode, cc |-> active.cc, ts |-> active.ts, target |-> active.target]
   /\ rxRf' = NoRf
   /\ UNCHANGED <<chan, isVfo, vfo, manual, tempCc, tempTs, tempMode,
-                  monitor, monitorOrigin, active>>
+                  monitor, monitorOrigin, active, engine>>
 
 EndTx ==
   /\ phase = Tx
   /\ phase' = Idle
   /\ txState' = NoTx
   /\ UNCHANGED <<chan, isVfo, vfo, manual, tempCc, tempTs, tempMode,
-                  monitor, monitorOrigin, active, rxRf>>
+                  monitor, monitorOrigin, active, rxRf, engine>>
 
 Next == ChannelSelect \/ ZoneSelect \/ EnterVfo \/ ExitVfo \/ SetMode \/ SetCc \/ SetTs \/
         TypeTarget \/ PickContact \/ ToggleMonitor \/ StartRx \/ EndRx \/ StartTx \/ EndTx
@@ -239,4 +255,7 @@ TxRfFrozen == phase # Tx \/
 \* mode, channel, zone or VFO retune ends that reception in dmr_call_configure/radio_sm tune.
 RxRetuneEnds == phase # Rx \/
   (active.mode = rxRf.mode /\ active.cc = rxRf.cc /\ active.ts = rxRf.ts)
+
+\* The radio glue and call stack apply the selected DMR filter state together; leaving DMR stops the engine.
+ModemRouting == engine = EngineOf(active)
 ====

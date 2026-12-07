@@ -24,7 +24,7 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 | `LC` | `lean/DmrFec/Lc.lean` executable examples; `run_fec.sh` kinds `lc_pack`, `lc_unpack`, `ta_encode`, `ta_push`, `gps_encode`, `gps_decode` |
 | `CSBK` | `lean/DmrFec/Csbk.lean`: `common_roundtrip`, `radio_check_roundtrip`, `addressed_roundtrip`, `emergency_roundtrip`, `aloha_roundtrip`, `ahoy_roundtrip`, `ack_roundtrip`, `cdef_roundtrip`, `field_range`; `run_fec.sh` kinds `csbk_*` |
 | `T3-PDU` | `lean/DmrFec/T3Pdu.lean` executable examples; `run_fec.sh` kinds `t3_csbk_*`, `t3_cdef_*`, `t3_sys_*`, `t3_crc_*`, `t3_udth_*`, `t3_udt_*` |
-| `CALL-RX` | `tla/CallRx.tla` with `CallRxControl.cfg`, `CallRxHandoff.cfg`, and the named loss/fixed configs |
+| `CALL-RX` | `tla/CallRx.tla` with `CallRxControl.cfg`, `CallRxHandoff.cfg`, admission/monitor configs, and the named loss/fixed configs |
 | `CALL-TX` | `tla/CallTx.tla` with `CallTxControl.cfg`, `CallTxTot.cfg`, and the named fault/fixed configs; late-entry configs use the same module |
 | `TX-LC` | `tla/TxEmbLc.tla` with `TxEmbLc.cfg` and known-answer `TxEmbLcNoLock.cfg` |
 | `ACCESS` | `tla/ChanAccess.tla` with `ChanAccessControl.cfg`, `ChanAccessTotControl.cfg`, and named fault/fixed configs |
@@ -38,7 +38,7 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 | `T3-SUPL` | `tla/T3Calls.tla` with `T3CallsSuplControl.cfg`, `T3CallsSuplFixed.cfg`, `T3CallsSuplBreak.cfg`; `tla/T3Access.tla` with the `T3AccessUdt*` configs |
 | `HOT-NET` | `tla/HotspotNet.tla` with `HotspotNetControl.cfg`, `HotspotNetSfrControl.cfg`, and named fault/fixed configs |
 | `HOT-UP` | `tla/HotspotUplink.tla` with `HotspotUplinkSplit.cfg`, `HotspotUplinkTrunk.cfg`, `HotspotUplinkCombined.cfg`, and mutant configs |
-| `CHANNEL` | `tla/ChannelState.tla` with `ChannelStateControl.cfg`, `ChannelStateFixed.cfg`, and named mutant configs |
+| `CHANNEL` | `tla/ChannelState.tla` with `ChannelStateControl.cfg`, `ChannelStateFixed.cfg`, `ChannelStateModem.cfg`, and named mutant configs |
 
 ## Summary
 
@@ -48,14 +48,14 @@ function's output. A proof of a neighboring function does not count. `Partial` a
 |---|---:|---:|---:|
 | AMBE air FEC and voice queues | 37 | 0 | 37 |
 | Link control, FEC, and soft decoding | 102 | 75 | 27 |
-| Conventional call, privacy, and emergency | 152 | 39 | 113 |
+| Conventional call, privacy, and emergency | 152 | 49 | 103 |
 | Packet data and application protocols | 280 | 50 | 230 |
 | BS outbound, SFR, and slot epoch | 89 | 8 | 81 |
 | Tier III | 164 | 30 | 134 |
 | Hotspot and MMDVM | 166 | 16 | 150 |
-| Radio DMR glue | 99 | 10 | 89 |
+| Radio DMR glue | 99 | 13 | 86 |
 | Modem DMR engines | 236 | 3 | 233 |
-| **Total** | **1,325** | **231** | **1,094** |
+| **Total** | **1,325** | **244** | **1,081** |
 
 ## Function map
 
@@ -96,11 +96,17 @@ Within each row, every name is read as `file:function`. The count is the number 
 
 ### Conventional call, privacy, and emergency
 
+`CALL-RX` uses the non-partitioned scheme in TS 102 361-1 V2.7.1 Annex A: `0xFFFFFF` addresses every MS, and
+`0xFFFFF0` through `0xFFFFFE` remain ordinary configured IDs. Partitioned addressing is not implemented and is out
+of scope.
+
 | File | Functions | Count | Clause | Coverage |
 |---|---|---:|---|---|
 | `core/dmr/call/dmr_call.c` | `on_event`, `rx_end`, `rx_lc`, `rx_late_entry`, `rx_embedded`, `rx_header_lc`, `cc_other`, `rx_burst`, `tx_terminate`, `tx_deny`, `repeater_up`, `voice_channel_busy`, `tx_put`, `tx_superframe_lc`, `tx_tail_hold`, `tx_fill`, `tx_start_voice`, `tx_wakeup`, `tx_rewake`, `tx_access`, `data_end`, `tx_start_data`, `tx_ptt_pressed`, `tx_ptt_released`, `tx_finished`, `tx_poll`, `rc_heard`, `handle_event`, `dmr_call_configure`, `dmr_call_ptt`, `dmr_call_poll`, `dmr_call_channel_clear`, `dmr_call_data_tx` | 33 | 361-1 5.1.2, 5.2, 6.4, 7.1.3; 361-2 5.1, 5.2, 6.1, 6.3 | Yes: `CALL-RX`, `CALL-TX`, `ACCESS`, `WAKE`, `RC-CEASE`, `CHANNEL` |
-| `core/dmr/call/dmr_call.c` | `dmo_timing`, `group_listened`, `own_echo`, `rx_accept`, `rx_resuming`, `rx_recheck`, `crypt_advance`, `crypt_rx`, `rx_play`, `frames_bad`, `dual_drain`, `dual_flush`, `dual_take`, `dual_other`, `rx_voice`, `rx_pi_header`, `tx_pi_header`, `tx_data_fill`, `modem_config`, `modem_apply`, `dmr_call_start`, `dmr_call_stop`, `view_update`, `sink_lost`, `source_end` | 25 | Same call clauses; PI header 361-1 7.1.2; dual-path and display policy are Product | No |
-| `core/dmr/call/dmr_call.c` | `reply_running`, `effective_target`, `set_reply`, `sfr_user`, `sfr_both`, `sfr_dualpath_rx`, `cc_known`, `ts_known`, `tx_sync`, `transmitting`, `tx_waiting`, `evq_reset`, `le_reset`, `dual_pop`, `pi_mi`, `tx_inflight`, `lock_slot`, `modem_cc_filter`, `dmr_call_set_wake`, `data_receiving`, `dmr_call_set_tx_listen`, `dmr_call_set_tx_gps`, `dmr_call_reply_cancel` | 23 | Same call clauses; state predicates, late-entry queues, PI state, and modem controls | No |
+| `core/dmr/call/dmr_call.c` | `group_listened`, `own_echo`, `rx_accept`, `rx_recheck`, `modem_config`, `modem_apply`, `dmr_call_start`, `dmr_call_stop` | 8 | 361-1 Annex A, 5.1.4; 361-2 5.2-5.3; monitor/start-stop policy is Product | Yes: `CALL-RX`, `CHANNEL` |
+| `core/dmr/call/dmr_call.c` | `dmo_timing`, `rx_resuming`, `crypt_advance`, `crypt_rx`, `rx_play`, `frames_bad`, `dual_drain`, `dual_flush`, `dual_take`, `dual_other`, `rx_voice`, `rx_pi_header`, `tx_pi_header`, `tx_data_fill`, `view_update`, `sink_lost`, `source_end` | 17 | Same call clauses; PI header 361-1 7.1.2; dual-path and display policy are Product | No |
+| `core/dmr/call/dmr_call.c` | `lock_slot`, `modem_cc_filter` | 2 | 361-1 5.1.4 logical-channel selection; monitor filter policy is Product | Yes: `CHANNEL` |
+| `core/dmr/call/dmr_call.c` | `reply_running`, `effective_target`, `set_reply`, `sfr_user`, `sfr_both`, `sfr_dualpath_rx`, `cc_known`, `ts_known`, `tx_sync`, `transmitting`, `tx_waiting`, `evq_reset`, `le_reset`, `dual_pop`, `pi_mi`, `tx_inflight`, `dmr_call_set_wake`, `data_receiving`, `dmr_call_set_tx_listen`, `dmr_call_set_tx_gps`, `dmr_call_reply_cancel` | 21 | Same call clauses; state predicates, late-entry queues, PI state, and modem controls | No |
 | `core/dmr/call/dmr_call.c` | `elapsed`, `before`, `same_target`, `fade_ms`, `reply_window_s`, `sfr_direct`, `dmr_call_init`, `dmr_call_short_lc`, `dmr_call_tick_at` | 9 | Same call clauses; protocol timers, target matching, SFR choice, Short LC input, and state-machine tick | No |
 | `core/dmr/call/dmr_lc.c` | `dmr_lc_is_voice` | 1 | 361-1 9.3 full-LC opcode classification | No |
 | `core/dmr/call/dmr_lc.c` | `gps_cos`, `gps_sqrt`, `gps_bearing`, `gps_float`, `dmr_gps_range` | 5 | 361-2 7.2.15-7.2.17 GPS decode and range/bearing calculation | No |
@@ -213,7 +219,8 @@ represented by their public functions. They remain listed to make the implementa
 | `core/radio/radio_sfr.c` | `radio_sfr_start`, `radio_sfr_channel`, `radio_sfr_user`, `on_event`, `radio_sfr_stop`, `radio_sfr_poll` | 6 | SFR role/configuration is Product; carried bursts use 361-1 5.1 | No |
 | `core/radio/radio_sm.c` | `load_channel`, `enter_vfo`, `leave_vfo`, `dmr_load_channel`, `dmr_configure`, `dmr_set_manual`, `dmr_set_timeslot`, `dmr_cc_request`, `mode_request`, `monitor_request` | 10 | 361-1 5.1.4/7.1.1/9.3.1; 361-2 5.2.1.1/7.1.1; UI lifetime is Product | Yes: `CHANNEL` |
 | `core/radio/radio_sm.c` | `t3_rx_sleep`, `t3_retune`, `t3_tune`, `t3_send`, `t3_tap`, `t3_monitor`, `t3_begin`, `t3_start`, `t3_leave`, `t3_off`, `t3_channel`, `t3_to_fallback`, `t3_fallback_tick`, `t3_request`, `t3_ptt_down`, `t3_ptt_up`, `t3_als_tick`, `t3_tick` | 18 | 361-4 6.3, 6.4.7, 6.6.2-6.6.3 | **In progress** with the Tier III grant/follow/return/power-save lane |
-| `core/radio/radio_sm.c` | `split_dmr`, `dmr_tx_phase`, `sfr_repeats_now`, `dmr_reconfigure`, `sfr_rpt_begin`, `sfr_rpt_end`, `sfr_rpt_wait`, `dmr_begin`, `dmr_reconfigure_sfr`, `dmr_end`, `dmr_gps_tx`, `dmr_publish`, `dmr_follow`, `one_shot_start`, `one_shot_end`, `one_shot_follow`, `sig_air_dmr`, `dmr_ptt_down`, `data_next`, `data_done`, `data_rx`, `data_deny`, `data_can_send`, `data_send`, `data_t3_start`, `data_t3_fail`, `data_t3_sms`, `data_t3_tick`, `data_tx_start`, `data_channel_clear`, `data_position`, `data_in_rx_group`, `data_init`, `data_tick`, `emergency_init`, `emergency_tick`, `t3_send_next`, `t3_send_done`, `t3_publish`, `t3_poll`, `t3_sd_inbox`, `t3_keep_stun`, `t3_keep_kill`, `t3_emergency_tick`, `dmr_privacy_request` | 45 | 361-1 5.1/8.2/9.2; 361-2 5.2/5.4/7.2; 361-3 5-6; 361-4 6.4-6.6; remaining policy is Product | No |
+| `core/radio/radio_sm.c` | `dmr_reconfigure`, `dmr_begin`, `dmr_end` | 3 | 361-1 5.1.4 logical-channel selection; call-engine lifecycle is Product | Yes: `CHANNEL` |
+| `core/radio/radio_sm.c` | `split_dmr`, `dmr_tx_phase`, `sfr_repeats_now`, `sfr_rpt_begin`, `sfr_rpt_end`, `sfr_rpt_wait`, `dmr_reconfigure_sfr`, `dmr_gps_tx`, `dmr_publish`, `dmr_follow`, `one_shot_start`, `one_shot_end`, `one_shot_follow`, `sig_air_dmr`, `dmr_ptt_down`, `data_next`, `data_done`, `data_rx`, `data_deny`, `data_can_send`, `data_send`, `data_t3_start`, `data_t3_fail`, `data_t3_sms`, `data_t3_tick`, `data_tx_start`, `data_channel_clear`, `data_position`, `data_in_rx_group`, `data_init`, `data_tick`, `emergency_init`, `emergency_tick`, `t3_send_next`, `t3_send_done`, `t3_publish`, `t3_poll`, `t3_sd_inbox`, `t3_keep_stun`, `t3_keep_kill`, `t3_emergency_tick`, `dmr_privacy_request` | 42 | 361-1 5.1/8.2/9.2; 361-2 5.2/5.4/7.2; 361-3 5-6; 361-4 6.4-6.6; remaining policy is Product | No |
 | `core/radio/radio_sm.c` | `dmr_deny_reason`, `own_position`, `copy_call`, `same_dmr_target`, `data_kv_load`, `data_save_settings`, `data_own_position`, `t3_count8`, `t3_chan_cc`, `t3_send_refused`, `t3_base_talk_id`, `t3_talk_id`, `t3_stun_word`, `t3_dial`, `t3_poll_tick`, `t3_stop`, `t3_deny`, `t3_why_now`, `sfr_rpt_tick`, `t3_kv_retry` | 20 | 361-1 5.1/8.2; 361-3 5-6; 361-4 6.3-6.6; DMR/Tier III identity, timer, persistence, and denial policy | No |
 
 ### Modem DMR engines
@@ -270,7 +277,6 @@ These are implementation gaps already demonstrated by the existing formal work, 
 8. Tier III random access lacks required inhibited backoff, can cut short the last answer window, retains registration
    area after deregistration, can remain camped after unanswered registration, and can credit the wrong response
    (`T3Access*` failing configs; 361-4 6.2.1.1.6-7, 6.3.3.1, 6.4.6).
-
 ## Ranked proof gaps
 
 Value ranks traffic and user impact first, then bug likelihood, divided by expected proof effort. Parser and state
