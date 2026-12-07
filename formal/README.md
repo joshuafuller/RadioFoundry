@@ -2007,9 +2007,8 @@ phase, so the old rule passed even though the field was not reliable after an ov
 
 The C correspondence is the focused `hrc7000DmrTest`. Commit `1561a76ec` adds the RED case over `origin/main`; its
 checks at `tests/host/hrc7000DmrTest.c:1546,1550,1552` fail because the chosen phase arms the TS1 reply over the TS2
-hang. The current `fix/dmr-key-in-call-hang` worktree passes the refined b31 regression. That refinement is not yet
-committed: it is an uncommitted change atop `2fdb6e45a`, whose committed SLOTON-based fix was an intermediate rule.
-The formal model is tied to the b31 worktree behavior, not to that intermediate SLOTON rule.
+hang. `b03aa6c65` on `fix/dmr-key-in-call-hang` applies the b31 rule and passes; its test also fails on the
+intermediate SLOTON-based fix `2fdb6e45a`. The formal model is tied to the b31 rule, not to that intermediate rule.
 
 ```text
 1561a76ec over origin/main:
@@ -2018,7 +2017,7 @@ FAIL hrc7000DmrTest.c:1550: REG(C7_LAYER2_TXRX_CTRL) != 0x80u
 FAIL hrc7000DmrTest.c:1552: REG(C7_LAYER2_TXRX_CTRL) == 0x80u
 hrc7000DmrTest: 3 failures
 
-fix/dmr-key-in-call-hang worktree atop 2fdb6e45a:
+fix/dmr-key-in-call-hang b03aa6c65:
 hrc7000DmrTest: all passed
 ```
 
