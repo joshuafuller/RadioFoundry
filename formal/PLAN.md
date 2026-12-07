@@ -36,8 +36,11 @@ Ranked by value (how much traffic and how likely a fault is) over effort.
 | 22 | Data headers, responses and remaining air-input parsers | Lean + C | 361-1 8.2, 9.2 | `dmrData.c`, `dmrDataService.c` | high | medium | done: typed header round trips; 3,393 vectors agree; response parser accepts a Rate 3/4 C_RDATA block (C confirmed) |
 
 Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles, then the modem driver contracts.
+| 23 | DMR modem driver event contract | TLA+ + C | 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 | `hal_dmr_modem.h`, HRC5000/6000 and HRC7000 engines | high | medium | done: event/slot/queue contract holds in the fixed model; 32-bit tap hash drops a different valid RC (C confirmed on HRC7000) |
 
-## What the firmware implements, by clause (audit 2026-12-06)
+Order now: every item above is done. Coverage of the rest of the implemented DMR code is tracked in formal/COVERAGE.md (in progress): split-duplex BS outbound, privacy, SFR roles and data PDUs.
+
+## What the firmware implements, by clause (audit 2026-12-07)
 
 Found by symbol and clause-reference search in core/ and drivers/, not by running each feature. "Proved" means a Lean
 diff or TLA+ model with mutants or a known-answer config.
@@ -55,6 +58,8 @@ diff or TLA+ model with mutants or a known-answer config.
 | 361-1 5.2 channel access, polite and impolite | yes (dmr_call: TX_ACCESS, access_wait_ms, CC filter) | TLA+ model, control and known-answer configs |
 | 361-1 6.4 / C.2 reverse channel | yes (dmrFecRc*, dmr_call) | RC info and Single Burst BPTC |
 | 361-1 8.2, 9.2 data headers, responses, block assembly | yes | typed Lean round trips, C build/parse vectors, CRC values and last-PDU order; Rate 3/4 response block accepted |
+| 361-1 5.1, 6.4.2, 7.1.3, 9.3.3 modem handoff | yes (HRC5000/6000 and HRC7000 `hal_dmr_modem` engines) | TLA+ event, slot, queue and engine-agreement contract; one C-confirmed receive-tap hash collision |
+| 361-1 8.2, 9.2 data headers, responses, block assembly | yes | CRC values and last-PDU order |
 | 361-1 G.2 / 361-2 5.1.1 BS downlink activation | yes (CSBK BS_Dwn_Act, radio_sm) | yes (Lean/C wire vectors; Wake model covers activation and qualification behavior) |
 | 361-2 5.2 group and individual voice, late entry | yes | TLA+ receive and transmit models, including late-entry LC rotation, with known answers |
 | 361-2 5.3 call alert, radio check | yes (dmrDataService) | Lean/C wire vectors plus TLA+ request/reply behavior |

@@ -1355,3 +1355,62 @@ The complete gate agrees on 140,996 vectors, 3,393 in this lane. `formal/mutate.
 formal/mutants/datapdu.tsv` killed all seven header build/parser mutants. The checks end at PDU octets and receive
 dispatch. They do not prove BPTC on these particular vectors, RF interoperability, scheduling, privacy cryptography,
 or the already modeled confirmed-data and text-message state machines.
+## DMR modem event contract
+
+[`ModemContract.tla`](tla/ModemContract.tla) models the common `hal_dmr_modem` behavior implemented by the
+HR_C5000/6000 and HR_C7000 engines. It follows the normalized events and queue state, not undocumented chip
+register behavior. One step is one 30 ms slot boundary where timing matters. The bounded script covers a header,
+voice and terminator reception; burst F with LCSS 01 and 00; two valid receive-tap RC bursts; voice-LC-header and
+voice underruns; a full queue; queued data followed by `tx_end`; and the listen slots between transmitted bursts.
+
+| Invariant | Contract checked |
+|---|---|
+| `RxContract` | Each burst handled by the driver produces one event with its normalized kind and slot label. |
+| `RcSingleFragment` | A burst-F RC event has LCSS 00, the single-fragment value. |
+| `TapNoDuplicate`, `TapComplete` | A stale tap is not reported twice, and each different valid RC tap is reported once. |
+| `TxContract` | Full queues reject without overwrite; header underrun repeats the voice LC header; voice underrun sends silence; data drains after `tx_end`; each slot tick precedes `TX_SLOT_STARTED`, which precedes air; a listen tick separates air bursts. |
+| `EngineAgreement` | Both engines expose the same modeled receive, RC and TX contract. |
+
+The RC qualification is from TS 102 361-1 V2.7.1 §§6.4.2, 7.1.3.0-7.1.3.1 and 9.3.3: outbound RC uses the
+single-fragment LCSS value 00, PI 1, and the RC Single Burst BPTC. Section 5.1.5.1 places an embedded outbound RC in
+the other logical channel's burst-F opportunity. The fixed model passes all invariants in 30 distinct states. The
+known-answer config accepts burst F with LCSS 01 and violates `RcSingleFragment` after five states.
+
+| Config | Result | Distinct states |
+|---|---|---:|
+| `ModemContract.cfg` | `TapComplete` fails: RC command 5 follows command 4 with the same FNV identity and is dropped | 8 |
+| `ModemContractFixed.cfg` | Pass: complete tap records are the de-duplication identity | 30 |
+| `ModemContractKnownAnswer.cfg` | Known answer: `RcSingleFragment` fails on LCSS 01 | 5 |
+
+The control counterexample exists in the C, not only in the abstraction. Both engines reduce a receive-tap area to a
+32-bit FNV-1a value before deciding whether it changed. These two different 12-byte hard-tap records are valid CC 2
+RC fields followed by voice bits and both hash to `a5b8ab42`:
+
+```text
+cease:         2870d04f1f7ed2d3bac0cf6f
+cease request: 2827b4e4877e5bcb63149a20
+```
+
+[`modem_rc_tap_collision.c`](probes/modem_rc_tap_collision.c) sends them in consecutive HR_C7000 listen slots. It
+intentionally exits 1 on the unmodified driver:
+
+```text
+hash=a5b8ab42 first_rc=1 second_rc=0 rc_tap=1 changed=2
+FAIL modem_rc_tap_collision: a new valid RC was dropped by the FNV de-duplication
+```
+
+The same 12-byte FNV identity check is present in the HR_C5000/6000 engine, so the model records the deviation for
+both engines. The probe exercises the HR_C7000 hard-tap path only; it does not demonstrate an on-air collision, the
+HR_C7000's 96-byte soft-tap area, or the HR_C5000/6000 bus path. The model's fixed switch compares the complete tap
+record; production code is unchanged.
+
+```sh
+cd formal/tla
+java -XX:+UseParallelGC -cp ~/.local/share/tla/tla2tools.jar tlc2.TLC -deadlock -workers 4 \
+  -metadir ../../build/formal/tlc-ModemContractFixed -config ModemContractFixed.cfg ModemContract
+```
+
+This is a bounded contract proof, not modem silicon or RF timing proof. It assumes the documented driver decoding and
+slot labels as inputs and checks their event/queue consequences. It does not prove interrupt latency, PA timing,
+register semantics, event-ring overflow behavior, collision probability on live traffic, or interoperability. The
+existing `TxEmbLc` model remains the proof of the locked embedded-LC handoff; this model does not repeat it.
