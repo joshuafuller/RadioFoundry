@@ -13,13 +13,16 @@ vars == <<a, ip, v>>
 Wait == 3  \* Three 60 ms opportunities, a positive access_wait_ms.
 Limit == 10  \* Seconds; room between events, not the 10 ms service scheduling quantum.
 Tot == 250  \* 15 s, in selected-slot opportunities of 60 ms.
+DataTot == 3  \* A configured data T_TO, shortened for the bounded trace.
 Lead == 2   \* Voice bursts queued ahead in this run; C allows up to four inflight.
 FirstA == Permit + 4  \* Three LC headers, then burst A.
 LastAllowed == Tot + (5 - ((Tot - FirstA) % 6)) + 1
 
 Init ==
   /\ a \in {[policy |-> p, air |-> c, heard |-> c, gap |-> 0, lost |-> FALSE, rx |-> c = "ownVoice",
-             voice |-> "idle", ptt |-> FALSE, waited |-> 0, data |-> "idle", left |-> 0, age |-> 0, ask |-> "none",
+             voice |-> "idle", ptt |-> FALSE, waited |-> 0,
+             data |-> IF Scenario = "data-tot" THEN "tx" ELSE "idle",
+             left |-> IF Scenario = "data-tot" THEN 64 ELSE 0, age |-> 0, ask |-> "none",
              grant |-> "none", on |-> "quiet", override |-> FALSE, replyPolled |-> FALSE, allowed |-> ok]
             : p \in Policies, c \in Channels, ok \in (IF Scenario = "access" THEN BOOLEAN ELSE {TRUE})}
   /\ ip \in {[t |-> 0, stage |-> "queued", staged |-> 0, freeAt |-> free]
@@ -70,8 +73,10 @@ DataStart ==
   /\ \E n \in {1, 64} : DataGrant(n, FALSE)
 DataTick ==
   /\ a.data = "tx"
-  /\ a' = [a EXCEPT !.age = @ + 1, !.left = @ - 1,
-           !.data = IF a.left = 1 THEN "idle" ELSE @, !.ask = IF a.left = 1 THEN "none" ELSE @]
+  /\ LET expires == Scenario = "data-tot" /\ FixTot /\ a.age + 1 >= DataTot
+     IN a' = [a EXCEPT !.age = @ + 1, !.left = IF expires THEN @ ELSE @ - 1,
+              !.data = IF expires \/ a.left = 1 THEN "idle" ELSE @,
+              !.ask = IF expires \/ a.left = 1 THEN "none" ELSE @]
 Access == (Lose \/ HearAgain \/ EndOther \/ Press \/ Release \/ PttRequest \/ VoicePoll \/ VoiceDone
            \/ QueueIp \/ DataStart \/ DataTick) /\ UNCHANGED <<ip, v>>
 
@@ -134,6 +139,7 @@ Next == CASE Scenario = "access" -> Access
           [] Scenario = "ip" -> IpPoll
           [] Scenario = "reply" -> Reply
           [] Scenario = "tot" -> VoiceTick \/ AfterTot
+          [] Scenario = "data-tot" -> DataTick /\ UNCHANGED <<ip, v>>
 Spec == Init /\ [][Next]_vars /\ (IF Scenario = "access" THEN WF_vars(VoicePoll /\ UNCHANGED <<ip, v>>) ELSE TRUE)
 
 \* TS 102 361-1 5.2.1.6: "shall refrain from transmitting ... while the channel state is CS_Busy".
@@ -164,8 +170,9 @@ VoiceAtTot == v.t < LastAllowed \/ v.burst = "none" \/ (v.t = LastAllowed /\ v.b
 \* TS 102 361-2 6.1: "may not re-transmit until PTT has been released and pressed again".
 TotLockout == ~(v.hit /\ v.ptt /\ v.phase = "idle") /\ (v.phase = "rekey" => v.released)
 
-\* TS 102 361-2 6.1: during data "the MS will stop transmitting immediately". For this un-stalled
-\* autonomous list only, 64 bursts fit within the configured 15 s; C has no shared data T_TO in this path.
+\* TS 102 361-2 6.1: during data "the MS will stop transmitting immediately" when T_TO expires.
+DataAtTot == Scenario # "data-tot" \/ a.age < DataTot \/ a.data # "tx"
+\* The longest supported list also fits beneath the model's ordinary 15 s setting when it keeps progressing.
 ProgressingDataFits == a.age < Tot
 \* TS 102 361-1 5.1.2 and 5.1.3.1/Fig. 5.9 put voice and single-slot data in the selected burst opportunity.
 SameSlotExclusive == ~(a.voice = "tx" /\ a.data = "tx")
