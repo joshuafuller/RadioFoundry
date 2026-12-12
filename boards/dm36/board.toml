@@ -107,6 +107,7 @@ accent = "#e0a526"
 lens = [24, 34]
 
 [hil]
+fd6818_b_p25_bw = 0x3028
 display = "240x320x4"
 features = ["HOSTLINK", "DEBUGLINK"]
 no_features = ["USB", "GPS"]

@@ -323,7 +323,7 @@ BOARD_SCHEMA = {
     # test's default, by name (HIL_LIMITS), with the reason the check prints beside its result
     "hil": _opt({"display": _opt(str), "features": _opt(STR_LIST), "no_features": _opt(STR_LIST),
                  "flash_jedec": _opt(STR_LIST), "calibration": _opt(bool), "battery_mv": _opt(RANGE),
-                 "supply_mv": _opt(RANGE),
+                 "supply_mv": _opt(RANGE), "fd6818_b_p25_bw": _opt(int),
                  "codec": _opt(STR_LIST),
                  "limits": _opt({name: _opt(HIL_LIMIT) for name in HIL_LIMITS})}),
     # n/a: a feature without a switch the hardware rules out (one with a switch: BOARD_UNSUPPORTED)
