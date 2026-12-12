@@ -37,6 +37,9 @@ aprx can stand in.
 
 ## 1. What each radio does
 
+With both transmit backends off the build defaults `CONFIG_APRS` to `n`. For example, `CONFIG_APRS_DMR=n` turns off APRS
+on a radio without an AFSK driver. An explicit `CONFIG_APRS=y` still needs a backend.
+
 | Feature | Needs |
 |---|---|
 | FM AFSK transmit | `CONFIG_APRS_AFSK` and `board.afsk->tx_*` (5.1) |
