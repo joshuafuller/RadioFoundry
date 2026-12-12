@@ -144,6 +144,10 @@ minified and compressed. Host test: `httpAssetsTest` (the table, gzip and plain,
 the minified sources; with node on the PATH, every minified script still parses), `netSvcTest` (the bytes and headers
 served).
 
+On boards where the uncompressed front panel or the additional CJK glyphs would exceed the application region,
+the board's `config.mk` can default to the status page with `CONFIG_NET_HTTP_GZIP=n` or `CONFIG_CJK_GLYPHS=y`.
+A smaller custom build can explicitly set `CONFIG_NET_WEBCTL=y`.
+
 Bodies stream into TCP as its buffer frees up: the files from flash and the screen straight from the frame buffer;
 JSON is rendered once into a shared 1.5 KB buffer (a view section's text into its upper part, the JSON written from
 the start never overtakes it), and a second JSON request waits until the first response is all in TCP's buffer.

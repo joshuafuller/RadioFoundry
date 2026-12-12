@@ -12,6 +12,9 @@ CONFIG_DISPLAY_INSET_BOTTOM ?= 0
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# The 720 KB application region fits the front panel with compressed assets and the Latin fonts. With
+# uncompressed assets or the CJK glyphs, serve the smaller HTTP status page by default (tcp-services.md 5).
+CONFIG_NET_WEBCTL ?= $(if $(filter y,$(CONFIG_CJK_GLYPHS)),n,$(CONFIG_NET_HTTP_GZIP))
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French and Italian, off

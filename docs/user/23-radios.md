@@ -234,6 +234,9 @@ manual are this size.
 
 ### DM-1701 languages
 
+The Chinese builds for the DM-1701 and MD-UV380 keep the HTTP status page. They leave out the browser controls
+and receive audio to make room for the font. The same applies to custom builds with HTTP compression off.
+
 The default image is English and Spanish. Chinese builds beside it: the app region is sectors 3-9, 720 KB, and the
 two languages leave room with the debug link on
 ([the feature matrix](../feature-matrix.md#whole-images)). Pick Chinese as the Radio language when you install with the
