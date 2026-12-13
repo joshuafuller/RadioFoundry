@@ -67,12 +67,12 @@ def result(call):
 
 def test_health_checks_read_the_expectations():
     import test_health as h
-    # supply_mv is the one key no board has yet (no radio measures its supply): checked on a fake below. limits isn't
-    # a health check
+    # The supply voltage has its own fake below. The receive filter and per-test limits aren't health checks.
+    optional = {"supply_mv", "fd6818_b_p25_bw", "limits"}
     full = [b for b in sorted(rfoundry_hil.board_names())
-            if set(rfoundry_hil.HIL_KEYS) - set(rfoundry_hil.board_hil(b)) <= {"supply_mv", "limits"}
+            if set(rfoundry_hil.HIL_KEYS) - set(rfoundry_hil.board_hil(b)) <= optional
             and rfoundry_hil.board_hil(b)["calibration"]]
-    assert full, "no board has every [hil] key: nothing to check the checks against"
+    assert full, "no board has every health check key for the fake radio"
     b = full[0]
     hil = rfoundry_hil.board_hil(b)
     name = sorted(rfoundry_hil.board_names()[b])[0]

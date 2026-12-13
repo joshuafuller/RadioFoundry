@@ -117,7 +117,7 @@ import zlib
 
 import pytest
 
-from rfoundry_hil import as_int, scan_calls, skip, speech_file
+from rfoundry_hil import as_int, board_hil, board_id, diag_lines, scan_calls, skip, speech_file
 from hil_config import rig
 
 # Receive work over the signal it covered, P25 running with nothing on the channel. The soft demodulator runs on
@@ -166,6 +166,10 @@ def test_p25_channel_switch(radio):
     mode0 = radio.core().get("mode")
     if mode0 == "p25":
         skip("state", "the channel is P25 already")
+    bw = board_hil(board_id(radio.version().get("board"))).get("fd6818_b_p25_bw")
+    check_filter = bw is not None and any(line.endswith(" rf B") for line in diag_lines(radio))
+    if check_filter:
+        before = radio.link.chip_reg(0, 0x43)
     fails0 = as_int(p25_view(radio).get("p25.begin_fails")) or 0
     try:
         radio.link.dmr_fields(mode="p25")
@@ -181,6 +185,8 @@ def test_p25_channel_switch(radio):
         assert (as_int(v.get("p25.begin_fails")) or 0) == fails0, "the engine did not start (begin_fails)"
         print(f"\np25: nac {v.get('p25.rx_nac')}/{v.get('p25.tx_nac')} tg {v.get('p25.rx_tgid')} "
               f"state {v.get('state')}")
+        if check_filter:
+            assert radio.link.chip_reg(0, 0x43) == bw, "P25 receive filter"
         a = load(radio)
         if a is not None:
             time.sleep(3.0)
@@ -197,6 +203,8 @@ def test_p25_channel_switch(radio):
         radio.restore(snap)
     v = radio.wait_for(lambda x: x.get("mode") == mode0 and x.get("p25.on") == "0", 3.0,
                        sections=("core", "p25"), what=f"mode {mode0} back, P25 stopped")
+    if check_filter:
+        assert radio.link.chip_reg(0, 0x43) == before, f"{mode0} receive filter after P25"
     if mode0 == "dmr" and "DMR" in radio.features():
         radio.wait_for(lambda x: x.get("dmr.active") == "1", 3.0, sections=("dmr",), what="the DMR stack back")
 
