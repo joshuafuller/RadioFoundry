@@ -12,6 +12,19 @@ where applicable. A successful save can still leave the wrong destination active
 | [PR 1845](#pr-1845) | All 9 timeout cases match | The call is timed from the PTT request, including setup and shutdown |
 | [PR 1846](#pr-1846) | All 4 monitor cases match | [A debug stop still depends on receiver phase](#stopping-with-temporary-changes) |
 
+## Additional checks
+
+The following focused runners use the same firmware pin. Run them individually from the repository root.
+Each linked directory contains the property, test inputs, commands and coverage limits.
+
+| Check | Result |
+|---|---|
+| [PTT destination](destination/) | The prior reply can win when the focused row matches the underlying destination. |
+| [Delayed save isolation](isolation/) | A completion clear can drop a newer private selection before the next radio tick. |
+| [Channel and VFO selection](selection/) | The screen, tuner and simulated call agreed after both tested rapid changes. |
+| [Battery saver](battery/) | The channel permits saving. The global setting controls whether it runs. |
+| [Menu lock and recovery](navigation/) | A brightness draft survived lock and unlock on both layouts. |
+
 ## Reproduce
 
 Use a Linux checkout of this proofs branch with Git, Bash, GNU Make, GCC, GNU ld, Python 3, util-linux,
