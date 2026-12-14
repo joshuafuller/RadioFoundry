@@ -176,3 +176,15 @@ Run `bash formal/operator/<directory>/run.sh` from the proof checkout.
 | [retune](retune/) | Whether a private reply follows a change of frequency |
 | [scan](scan/) | Nuisance skip and independent scan and reply timers |
 | [records](records/) | Existing and new records, write failures and cancellations |
+
+## Operator checks for lists, settings, audio and illumination
+
+| Directory | Evidence in the runner |
+|---|---|
+| [recent](recent/) | Highlighted row, published focus, simulated header and terminator during reordering |
+| [messages](messages/) | Duplicate names, group bit, missing name, drafts, inbox identity and eviction |
+| [persistence](persistence/) | Save deadline, startup on memory or VFO and key storage |
+| [assignment](assignment/) | Short and long raw key input after pending, failed or completed storage jobs |
+| [audio](audio/) | Software volume, mute, monitor, scan and receive gates |
+| [squelch](squelch/) | All values of channel byte 0x37 through the actual decoder and radio |
+| [display](display/) | Wake, dim, timeout, battery limits, lock and clean restoration |

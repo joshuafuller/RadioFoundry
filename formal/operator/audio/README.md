@@ -56,3 +56,6 @@ The model abstracts scheduler timing and carrier history: only the host replay
 checks the two-poll close boundary. Voice-peak extension, RX-tone debounce,
 beep mixing, APRS mute, other digital protocols and dual-receiver arbitration
 are outside this bounded proof.
+
+The separate [decoder replay](../squelch/) tests the channel byte directly
+and follows the result through Home and the radio gate.
