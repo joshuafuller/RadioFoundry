@@ -22,6 +22,8 @@ models = {
         "target": "Ownership", "power": "Ownership", "skip": "ZoneRule", "digits": "ZoneRule",
         "wrongPTT": "Destination"}),
     "DeferredSave": ("Ownership ZoneRule Destination Latest", {"clearNewer": "Latest"}),
+    "SaveOwnership": ("BoundWrite BoundClear Edited", {
+        "fallback": "BoundWrite", "resample": "BoundWrite", "follow": "BoundClear", "reload": "Edited"}),
     "StopWatch": ("Separate Independent Retain", {
         "transfer": "Separate", "discardEarly": "Independent", "discardBoth": "Retain"}),
 }

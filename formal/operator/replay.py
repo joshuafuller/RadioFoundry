@@ -15,7 +15,7 @@ rows = []
 def wanted(name):
     if profile == "base":
         return True
-    if profile == "1844":
+    if profile in ("1844", "1867", "1867-base", "1867+1859"):
         return name.startswith(("W", "Q")) or name in {"D"+str(i) for i in range(5,13)}
     if profile == "1845":
         return name in {"S"+str(i) for i in range(1,9)}
@@ -225,7 +225,10 @@ for i in (3,4,5):
     known[f"W{i}"] = {"3.contact1":3,"3.writeCh":1,"3.saved":1,"4.dst":201,"6.dst":9}
 
 remaining = {"1844":{"Qkeys","Q01","Q11"}, "1845":set(), "1846":{"Et01"}, "base":set(known)}
-if len(rows) != {"base":109,"1844":38,"1845":9,"1846":8}[profile]:
+remaining["1867+1859"] = set()
+remaining["1867"] = remaining["1844"]
+remaining["1867-base"] = remaining["1867"] | {"D7", "D8", "D9", "D12", "W3", "W4", "W5"}
+if len(rows) != {"base":109,"1844":38,"1867":38,"1867-base":38,"1867+1859":38,"1845":9,"1846":8}[profile]:
     raise SystemExit("incomplete replay")
 found = {r["name"]:changes(r) for r in rows if r["outcome"]=="DIFF"}
 expected = {}
