@@ -196,3 +196,4 @@ Run `bash formal/operator/<directory>/run.sh` from the proof checkout.
 | [queued](queued/) | Compare the selected pane, receiver and next call across a zone change and a full request queue |
 | [escape](escape/) | Inventory reachable screens and check focus, parent navigation and long Back at a bounded depth |
 | [dialogs](dialogs/) | Step a talkgroup, hold OK, leave a dialog and revisit the channel on three key maps |
+| [firstvfo](firstvfo/) | Empty and previously set VFO frequencies on B during both receiver phases |
