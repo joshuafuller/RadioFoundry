@@ -33,5 +33,6 @@ for layout in 0 1; do
   "$out/src/tests/host/out/proof/operator" "$layout" 0 0 "$cancel" > "$out/cancel-$layout-$cancel.log" || { cat "$out/cancel-$layout-$cancel.log"; exit 1; }
  done
 done
+bash "$here/retry.sh" "$out"
 printf 'PASS: Lean control, detected deliberate fault, 24 record schedules and four cancel traces (%s)\n' "$pin"
 rm -r "$out/src"

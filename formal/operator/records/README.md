@@ -125,3 +125,15 @@ power-cut recovery, completion while other quick overrides change, foreign-codep
 questions, tagged P25/NXDN/AES records and tag-copy failure, contact-record mutation,
 and zone membership changes. Earlier D/W/Q/isolation cases cover other ownership
 paths and are not rerun here.
+
+### Testing a retry policy
+
+The runner also uses `Retry.lean` and `retry.sh` to compare all twelve failed
+jobs to a **proposed** policy. Only a successful write advances the baseline
+used to detect edits. The original record has CC2 or is absent, the queued
+draft has CC9 and a newer draft has CC7. With the deliberate fault, merely
+posting the job advances that baseline. All twelve C observations matched
+this early update. Eight attempts reported no changes. Four attempts with
+a newer edit posted another job. This comparison recognizes the observed
+behavior and tests how the proposed rule differs. No claim of a documented
+retry guarantee or a second successful write follows from queuing a retry.
