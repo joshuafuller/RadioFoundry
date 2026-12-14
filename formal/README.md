@@ -2,7 +2,12 @@
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 # Formal models
 
-Models written from the public standards only, checked against the C code.
+The DMR models below use public standards and are checked against C.
+
+[Operator selection and persistence](operator/README.md) covers the radio's own user guide and UX rules.
+It includes the Lean rules, TLC counterexamples and pinned C comparisons for
+[PR 1844](operator/README.md#pr-1844), [PR 1845](operator/README.md#pr-1845)
+and [PR 1846](operator/README.md#pr-1846).
 
 ## Inductive TLA+ safety checks
 
