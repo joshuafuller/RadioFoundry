@@ -188,3 +188,11 @@ Run `bash formal/operator/<directory>/run.sh` from the proof checkout.
 | [audio](audio/) | Software volume, mute, monitor, scan and receive gates |
 | [squelch](squelch/) | All values of channel byte 0x37 through the actual decoder and radio |
 | [display](display/) | Wake, dim, timeout, battery limits, lock and clean restoration |
+
+## Selection and key handling
+
+| Directory | Evidence in the runner |
+|---|---|
+| [queued](queued/) | Compare the selected pane, receiver and next call across a zone change and a full request queue |
+| [escape](escape/) | Inventory reachable screens and check focus, parent navigation and long Back at a bounded depth |
+| [dialogs](dialogs/) | Step a talkgroup, hold OK, leave a dialog and revisit the channel on three key maps |
