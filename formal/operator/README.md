@@ -20,6 +20,7 @@ Each linked directory contains the property, test inputs, commands and coverage 
 | Check | Result |
 |---|---|
 | [PTT destination](destination/) | The prior reply can win when the focused row matches the underlying destination. |
+| [PTT around an incoming call](during/) | Busy requests were refused. Keeping the default highlighted through reception reproduced the reply error. |
 | [Delayed save isolation](isolation/) | A completion clear can drop a newer private selection before the next radio tick. |
 | [Channel and VFO selection](selection/) | The screen, tuner and simulated call agreed after both tested rapid changes. |
 | [Battery saver](battery/) | The channel permits saving. The global setting controls whether it runs. |
