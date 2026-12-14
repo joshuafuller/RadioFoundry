@@ -163,3 +163,16 @@ with two sets of predicates. The new predicate must produce a counterexample.
 the project's test doubles, synchronous request dispatch, simulated flash and synthetic channels. It samples
 draw calls and state, with no claim about clipping, physical audio, scheduling frequency or RF.
 Lean proves properties of the rules. TLC explores finite models. The C comparisons are separate evidence.
+
+## Operator follow-ups
+
+Each standalone runner uses the same pinned firmware and synthetic fixture.
+Run `bash formal/operator/<directory>/run.sh` from the proof checkout.
+
+| Directory | Check |
+|---|---|
+| [deadline](deadline/) | Call-back, direct selection and one-shot expiration |
+| [watch](watch/) | Selected-side edits, talk back and clean restart |
+| [retune](retune/) | Whether a private reply follows a change of frequency |
+| [scan](scan/) | Nuisance skip and independent scan and reply timers |
+| [records](records/) | Existing and new records, write failures and cancellations |
