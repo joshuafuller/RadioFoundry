@@ -4,6 +4,9 @@
 
 The DMR models below use public standards and are checked against C.
 
+[PR comparisons](prchecks/README.md) pair formal checks with host replays of pinned firmware.
+They cover radio and UI behavior, storage recovery, backup imports, position reporting and device drivers.
+
 [Operator selection and persistence](operator/README.md) covers the radio's own user guide and UX rules.
 It includes the Lean rules, TLC counterexamples and pinned C comparisons for
 [PR 1844](operator/README.md#pr-1844), [PR 1845](operator/README.md#pr-1845)
