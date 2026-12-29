@@ -11,6 +11,7 @@ if [[ $# != 1 ]]; then
     exit 2
 fi
 case "$suite" in
+    dmr-return) pr= ;;
     permit) pr=865 ;;
     input) pr=1842 ;;
     repeat) pr=2219 ;;
@@ -34,7 +35,13 @@ pin() {
     fi
     printf '%s\n' "$sha"
 }
-CHECK_MAIN=$(pin main)
+if [[ $suite == dmr-return ]]; then
+    CHECK_MAIN=$(pin dmr-current)
+    export CHECK_REPORTED
+    CHECK_REPORTED=$(pin dmr-reported)
+else
+    CHECK_MAIN=$(pin main)
+fi
 CHECK_PR=
 if [[ -n $pr ]]; then CHECK_PR=$(pin "$pr"); fi
 export CHECK_MAIN CHECK_PR

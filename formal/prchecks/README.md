@@ -3,8 +3,9 @@
 
 # PR comparisons and counterexamples
 
-These checks compare the [December 25 main revision](https://github.com/RadioFoundry/RadioFoundry/commit/6296bfea3d043a19e763bc3539e3302bd405ca52)
-with selected PR heads, merge bases or earlier commits. The [pins](pins) name
+Most checks compare the [December 25 main revision](https://github.com/RadioFoundry/RadioFoundry/commit/6296bfea3d043a19e763bc3539e3302bd405ca52)
+with selected PR heads, merge bases or earlier commits. The [DMR return check](dmr-return/README.md)
+uses the separate `dmr-reported` and `dmr-current` revisions. The [pins](pins) name
 the exact Git objects. The runner reads those objects even when the proofs
 branch has different firmware.
 
@@ -41,6 +42,7 @@ from tracked source. The runner makes no network requests.
 
 | Suite | Revision | Observed behavior |
 |---|---|---|
+| [dmr-return](dmr-return/README.md) | #2441, main and optional candidate | Suppressing a return to the original LC can keep the wrong group selected and make separated emergency indications appear consecutive (#1652). |
 | [storage](storage/README.md) | Before #2189, main and #2252 | A single failed journal read after a power cut leaves a mixed sector through the next clean boot. |
 | [files](files/README.md) | #2245 | A backup one byte short can import stale stock channels over readable RadioFoundry data. |
 | [nor](nor/README.md) | #2252 | Failed status reads during probe can make ignored writes report success. |
