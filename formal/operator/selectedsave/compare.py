@@ -11,7 +11,7 @@ from pathlib import Path
 dest, host = (Path(x).resolve() for x in sys.argv[1:3])
 profile = sys.argv[3]
 projected = profile in {"1867", "1867+1859"}
-protected_target = profile == "1867+1859"
+protected_target = profile in {"1867+1859", "main"}
 guard = profile == "1844"
 expected = {}
 for line in (dest.parent / "owner.txt").read_text().splitlines():
@@ -126,10 +126,13 @@ for mono, late in itertools.product(range(2), repeat=2):
         pinned.update(first=201, unit=0, last=201, lastUnit=0)
     compare(name, desired, pinned)
 
-# Bind each TLC witness to the matching schedule on the PR, including the
+# Bind each TLC witness to the matching schedule, including the
 # receiver at both events. Initial values and the final failing field must agree.
-if profile == "1867":
-    for fault in ("fallback", "resample", "follow", "reload"):
+if profile in {"1867", "main"}:
+    # On main #1859 protects a queued target. Exercise an actual power save
+    # posted on B, then select A before the job clears the temporary setting.
+    follow = "powerSwitch" if profile == "main" else "follow"
+    for fault in ("fallback", "resample", follow, "reload"):
         trace = (dest.parent / "tlc" / ("SaveOwnership-" + fault) / "tlc.log").read_text()
         states = [dict(re.findall(r'/\\ (\w+) = "?(\w+)', block))
                   for block in re.split(r"^State \d+:", trace, flags=re.M)[1:]]
@@ -139,13 +142,13 @@ if profile == "1867":
             case = f"fallback-1-{int(kind == 'target')}-0"
         elif fault == "resample":
             case = "sample-0-135-5"
-        elif fault == "follow" and kind != "editB":
+        elif fault == follow and kind != "editB":
             case = f"switch-{int(kind == 'target')}-1-0"
         else:
             move = 1 if end["sel"] == "1" else 2 if start["at"] != end["at"] else 0
             case = f"editor-{int(kind == 'editB')}-{int(start['at'] == '4')}-{move}"
         obs = rows[case]["observed"]
-        field, key = {"follow": ("cleared","clear"), "reload": ("reloaded","loaded")}.get(
+        field, key = {follow: ("cleared","clear"), "reload": ("reloaded","loaded")}.get(
             fault, ("writeCh","job"))
         require(rows[case]["outcome"] == "DIFF" and obs[field] == int(end[key])
                 and obs["tuned"] == int(start["at"]) and obs["writeCh"] == int(end["job"]),

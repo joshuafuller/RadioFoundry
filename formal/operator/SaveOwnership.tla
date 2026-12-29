@@ -31,7 +31,8 @@ Delay ==
 Finish ==
     /\ phase = "worker" /\ phase' = "done"
     /\ clear' = IF job = 0 \/ path = "editA" THEN 0
-                ELSE IF Fault = "follow" THEN sel ELSE job
+                ELSE IF Fault = "follow" \/ (Fault = "powerSwitch" /\ path = "power" /\ posted = 4)
+                     THEN sel ELSE job
     /\ loaded' = IF Fault = "reload" /\ path = "editA" THEN at ELSE job
     /\ UNCHANGED <<path,at,sample,sel,posted,job>>
 Next == Post \/ Delay \/ Finish \/ (phase = "done" /\ UNCHANGED vars)

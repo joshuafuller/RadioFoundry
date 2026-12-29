@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 here=$PWD
 mode=${1:-all}
 case "$mode" in
-  models|base|1844|1845|1846|all) ;;
-  *) echo "usage: $0 [models|base|1844|1845|1846|all]" >&2; exit 2 ;;
+  models|main|base|1844|1845|1846|all) ;;
+  *) echo "usage: $0 [models|main|base|1844|1845|1846|all]" >&2; exit 2 ;;
 esac
 out=$(mktemp -d "${TMPDIR:-/tmp}/operator.XXXXXXXX")
 echo "Results in $out"
@@ -44,7 +44,8 @@ while read -r profile pin; do
   if [[ $mode == all || $mode == "$profile" ]]; then
     check_host "$profile" "$pin"
   fi
-done <<'PINS'
+done <<PINS
+main $(<main.pin)
 base 2eab66fd09136876a81320e99cf3f962f223ba16
 1844 daa43ebbed6e197bb1bc8270cad86ea007e8472b
 1845 b846552613b964fef2ffc19bda80b7a75b91915f

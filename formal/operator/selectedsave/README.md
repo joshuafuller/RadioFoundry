@@ -2,6 +2,25 @@
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 # Dual-watch saves across a receiver hop
 
+## December 19 upstream comparison
+
+Use `formal/operator/selectedsave/run.sh main` for the 34 ownership schedules
+at [the upstream pin](../main.pin). This needs none of the old PR objects.
+Use the unqualified command below for the historical comparison.
+
+On `d290b8a52`, both key layouts preserve a newer private target with either
+ordering of the save. A power save can still clear the wrong pane. In
+`switch-0-1-0`, save power on B, select A and set its power to 0 before
+the worker runs. B is written but A returns to 2. In `switch-0-0-0` the
+worker runs first and A keeps 0. The `powerSwitch` mutant starts on B and
+tracks this schedule separately from the older editor case on #1867.
+
+16 cases match the intended values. The other 18 comprise seven editor policy
+differences, one delayed power clear, six fallback schedules and four samples
+where the receiver is on A at submission. Some fallback inputs inject a
+failed read or mismatched view. These are schedules, not independent bugs.
+The four mapped TLC traces and host outputs are in `main/ownership.json`.
+
 [Issue #1843](https://github.com/RadioFoundry/RadioFoundry/issues/1843) concerns which
 channel gets a save. This runner follows a second question through completion.
 Which channel loses its temporary settings when the write finishes?

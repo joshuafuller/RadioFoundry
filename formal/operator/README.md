@@ -2,6 +2,28 @@
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 # Does the radio use the value the operator chose?
 
+## Current upstream comparison
+
+`formal/operator/run.sh main` uses [main.pin](main.pin), RadioFoundry
+[`d290b8a52`](https://github.com/RadioFoundry/RadioFoundry/commit/d290b8a52567ac9583736951c55fd99afcd464d1).
+The command needs only the upstream commit and the local tools below. The historical
+`base` profile and PR comparisons keep their original pins. The host build uses the
+radio task fixture without the UI simulator's Bluetooth service.
+
+Of the 109 cases, 82 match the rules and 27 have specific, checked differences.
+The monitor transfer and late target clear cases now match (#1846 and #1859).
+In D9 the first call from B now reaches TG 9, but the permanent write still changes
+A. Checking the next call alone misses this. See `main/cases.json` for the individual
+fields and `main/host/D9-K.log` for the two transmissions. Counts include multiple
+layouts and schedules for the same issue. They are not counts of separate defects.
+
+The [destination, slot and emergency checks](current/README.md) cover 96 call
+routes and 19 emergency schedules on the same pin. In three schedules the
+hot mic resumes after the operator releases PTT. The [dual-watch checks](selectedsave/README.md)
+also reproduce a power override lost when a save on the other pane completes.
+
+## Historical comparisons
+
 Start from the user guide, make the choice explicit in a small model, then exercise the corresponding C handlers.
 The tests compare the choice with the screen, the stored record, the call configuration and the next simulated call
 where applicable. A successful save can still leave the wrong destination active.
