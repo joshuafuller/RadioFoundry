@@ -19,7 +19,7 @@ def replace(old, new):
 replace(
     "static bool fake_transfer(",
     """static unsigned mask, group = 9, burst, first_group, last_group, last_source;
-static bool transient, late_flag;
+static bool transient, late_flag, damaged_call, alternate;
 
 static bool fake_transfer(""",
 )
@@ -29,7 +29,11 @@ replace(
     readbyte
     + """
             if (page == 2 && reg == 0 && len == 9 && i == 5 && (!transient || burst <= 6))
-                rx[i] &= (uint8_t)~mask;""",
+                rx[i] &= (uint8_t)~mask;
+            if (page == 2 && reg == 0 && len == 9 && alternate && burst && ((burst - 1) / 6) % 2) {
+                if (i == 7) rx[i] &= (uint8_t)~1u;
+                if (i == 8) rx[i] &= (uint8_t)~0x80u;
+            }""",
 )
 replace("static const uint8_t call_lc[9]", "static uint8_t call_lc[9]")
 src = src.replace("cfg.talk_target.id = 9;", "cfg.talk_target.id = group;", 1)
@@ -57,9 +61,9 @@ static unsigned pattern;
 static uint8_t update[9];
 static bool damage_header;
 
-static const uint8_t *scheduled_lc(unsigned burst)
+static const uint8_t *scheduled_lc(unsigned number)
 {
-    return pattern & (1u << ((burst - 1u) / 6u)) ? update : call_lc;
+    return pattern & (1u << ((number - 1u) / 6u)) ? update : call_lc;
 }
 
 static unsigned build(const chip_t *c, unsigned start)""",
@@ -74,6 +78,10 @@ replace(
     read
     + """
             if (r->voice) burst = r->burst_no;
+            if (damaged_call && r->r51 == 0x12) {
+                rd[2][5] &= (uint8_t)~4u;
+                rd[2][8] &= (uint8_t)~0x80u;
+            }
             if (damage_header && (r->r51 == 0x12 || (r->voice && r->burst_no == 12)))
                 rd[2][5] &= (uint8_t)~1u;""",
 )

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Joshua Fuller
-// One intact voice header, followed by two different settled F reports. No other slot or receive tap.
+// One open slot and settled F reports. The first comparison has no tap. The second starts
+// just after the embedded decoder. Each run has only one active caller at a time.
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include "dmr/call/dmr_lc.h"
 #define HRC_PAGE_DATA 2
-typedef struct { bool crc_ok; } status_t;
+typedef struct { bool crc_ok; uint8_t voice_index; } status_t;
 typedef struct { bool lc_valid; uint8_t lc[9]; } burst_t;
 static uint8_t reply[9];
 static unsigned reads;
@@ -34,7 +35,7 @@ static void set_group(uint32_t id)
 static void check(bool fixed, int8_t ts, uint32_t first, uint32_t other)
 {
     hrc6000_dmr_t state = {0};
-    status_t good = {.crc_ok=true};
+    status_t good = {.crc_ok=true, .voice_index=5};
     burst_t middle = {0}, last = {0};
     reply[7] = 3;
     reply[8] = 233; // caller 1001
@@ -68,6 +69,56 @@ static void check(bool fixed, int8_t ts, uint32_t first, uint32_t other)
     __CPROVER_assert(last.lc_valid == fixed, "main suppresses A and the candidate restores it");
 }
 
+#ifdef HAVE_CANDIDATE
+// Model the two observations separately. The driver has a chip-accepted header, but
+// the application could not decode it. Page 2 keeps reporting a different identity.
+static void check_tap(int8_t ts, uint32_t wanted, uint32_t wrong, bool caller)
+{
+    hrc6000_dmr_t state = {0};
+    status_t good = {.crc_ok=true, .voice_index=5};
+    burst_t first = {0}, second = {0};
+    uint8_t air[9] = {0};
+    ticks = false;
+    set_group(caller ? 200 : wanted);
+    if (caller) {
+        reply[6] = wanted >> 16;
+        reply[7] = wanted >> 8;
+        reply[8] = wanted;
+    }
+    memcpy(air, reply, 9);
+    if (caller) {
+        reply[6] = wrong >> 16;
+        reply[7] = wrong >> 8;
+        reply[8] = wrong;
+    } else {
+        set_group(wrong);
+    }
+    state.tap_ts = ts;
+    state.tick = 30;
+    state.voice_since_start = 12;
+    state.p2_count_ok = true;
+    memcpy(state.stale_lc, reply, 9);
+    state.stale_lc[8] ^= 0x80; // header copy differs from the first F, like the field report
+    lc_slot_set(&state, ts, state.stale_lc, true);
+
+    reads = 0;
+    memcpy(state.tr_emb_lc, air, 9);
+    complete(&state, DMR_EMB_LC);
+    state.tick += 2;
+    revised(&state, &first, &good, ts);
+    __CPROVER_assert(!first.lc_valid && reads == 2, "one tap vetoes a conflicting page 2 without naming a call");
+
+    state.tick += 10;
+    memcpy(state.tr_emb_lc, air, 9);
+    complete(&state, DMR_EMB_LC);
+    state.tick += 2;
+    reads = 0;
+    revised(&state, &second, &good, ts);
+    __CPROVER_assert(second.lc_valid && !memcmp(second.lc, air, 9) && !reads,
+                     "the second matching tap supplies the wanted identity at F");
+}
+#endif
+
 int main(void)
 {
     uint32_t a, b;
@@ -82,5 +133,6 @@ int main(void)
     check(false, ts, a, b);
 #ifdef HAVE_CANDIDATE
     check(true, ts, a, b);
+    check_tap(ts, a, b, mode != 0);
 #endif
 }

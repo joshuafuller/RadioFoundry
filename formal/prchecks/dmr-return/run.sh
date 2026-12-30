@@ -69,6 +69,7 @@ for version in "${targets[@]}"; do
     make -s -j4 -C "$version/tests/host" dmrRxChainTest >"build-$version.log" 2>&1 || {
         tail -15 "build-$version.log"; exit 1;
     }
+    if grep -i 'warning:' "build-$version.log"; then exit 1; fi
     "$version/tests/host/dmrRxChainTest" | tee "replay-$version.log"
 done
 echo "Reproduced the expected outcomes for ${targets[*]}."

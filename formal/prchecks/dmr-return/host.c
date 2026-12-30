@@ -64,9 +64,36 @@ int main(void)
         run_call(&base, &r);
         printf("TG100 case %u: %u to %u, sender %u, %u frames\n", scenario, first_group, last_group, last_source, sk.frames);
         CHECK(eng.st.rx_lc_header == 8 && r.cs.rx_calls == 1 && r.cs.rx_late_entries == 0);
-        CHECK(first_group == 100 && last_source == 1001 && late_flag == (scenario != 0));
-        CHECK(last_group == (!mask || (transient && fixed) ? 100 : 96));
-        CHECK(sk.frames == (!mask ? 288 : transient && fixed ? 270 : 15));
+        CHECK(first_group == 100 && last_source == 1001 && late_flag == (scenario != 0 && !fixed));
+        CHECK(last_group == (!mask || fixed ? 100 : 96));
+        CHECK(sk.frames == (!mask || fixed ? 288 : 15));
     }
+    // An invalid header, followed by the wrong group in all page 2 reads and good B-E fragments.
+    transient = false;
+    damaged_call = true;
+    run_call(&base, &r);
+    printf("Damaged header, listen on 100: %u frames from burst %u\n", sk.frames, sk.first_burst);
+    CHECK(r.voice_events == 96 && sk.frames == (fixed ? 255 : 0) && sk.first_burst == (fixed ? 12 : 0));
+    group = 96;
+    run_call(&base, &r);
+    printf("Damaged header, listen on 96: %u frames\n", sk.frames);
+    CHECK(r.voice_events == 96 && sk.frames == (fixed ? 0 : 273));
+
+    // On TG200 the radio sees caller 617 on every other F. Only the second case actually changes talker.
+    damaged_call = false;
+    mask = 0;
+    call_lc[5] = group = 200;
+    alternate = true;
+    run_call(&base, &r);
+    printf("TG200, steady caller: %u frames, %u starts\n", sk.frames, sk.begins);
+    CHECK(sk.frames == 288 && sk.begins == (fixed ? 1 : 2));
+    alternate = false;
+    memcpy(update, call_lc, sizeof(update));
+    update[7] = 2;
+    update[8] = 0x69;
+    pattern = 0xaaaa;
+    run_call(&base, &r);
+    printf("TG200, changing caller: %u frames, %u starts\n", sk.frames, sk.begins);
+    CHECK(sk.frames == 288 && sk.begins == (fixed ? 16 : 2));
     return failures != 0;
 }
